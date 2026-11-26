@@ -26,6 +26,35 @@ Verified on jailbroken Paperwhite 3, firmware 5.16.2.1.1, Linux 3.0.35,
 `/mnt/us/koreader/wmctrl`. Other firmware/device combinations are unverified.
 Back up existing installed versions before replacing them.
 
+Oasis installation verified (2026-11-25/26): 1264 × 1680 portrait, firmware
+5.18.2.1.1, KOReader v2026.07.1. On this armhf firmware the bundled `wmctrl`
+requests an absent soft-float loader. `session.sh` and `restore.sh` now probe
+the binary and fall back to a narrow LuaJIT/libX11 window controller inside
+`restore.sh`. It reads `_NET_WM_NAME` directly: Chromium leaves the older
+`WM_NAME` property unset. No system library or KOReader file is replaced. The
+PW3 keeps its working native binary path; installing on one Kindle never
+updates another device.
+
+The Oasis's stock Chromium uses an additional `_WT:true` window-title suffix
+and 2× scaling. Its session uses KOReader's bundled LuaSocket/dkjson modules
+and Chromium's existing **loopback-only** DevTools endpoint to fit the physical
+window at the matching scale, with correct pagination/touch coordinates.
+The client runs on-device and needs no computer connection. It is scoped to
+HTTPS pengyaochen.com Distill/Plainly pages (excluding `kindle=0`), clears
+emulation on suspension/leaving the app, and undoes it on normal cleanup.
+No new listening port or browser/vendor source changes are installed. Obtain
+the owner's authorization before inspecting their authenticated DevTools
+session during installation. Mesquite devices keep their original policy.
+
+Verified on the Oasis: actual Home-cover launch; full-screen 1264×1680 window;
+size 8/10 (50px) and 黑体 saved through the reader controls; native menu/font
+and forward/back page taps; corner/top-swipe reveal and outside-tap dismissal;
+complete illustration and no reader document scrolling; restore shortcut and
+Home cleanup. Power-service sleep/wake is checked separately in WORK_LOG.md;
+physical finger/button/cover acceptance is still the owner's check. The
+reader's top tap opens font/size settings. UI scale/margins currently have no
+settings controls; they are calibrated by the device launcher.
+
 With Kindle connected as USB storage, substitute its actual mount point:
 
 ```sh

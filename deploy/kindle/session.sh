@@ -4,6 +4,10 @@ export DISPLAY=:0
 BASE=/mnt/us/distill-fullscreen/native
 STATE=/tmp/distill-native-fullscreen
 WM=/mnt/us/koreader/wmctrl
+wm() {
+  if [ "$WM_FALLBACK" -eq 1 ]; then /bin/sh "$BASE/restore.sh" --wmctrl "$@"
+  else "$WM" "$@"; fi
+}
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 # Runs in the privileged stock browser, never in website code. Keep the source
 # embedded here so reinstalling the launcher also updates its viewport policy.
@@ -123,6 +127,145 @@ if [ "${1:-}" = '--viewport-policy-source' ]; then
   viewport_policy_source
   exit $?
 fi
+# Stock Chromium already exposes a loopback-only DevTools endpoint. Its native
+# 2x scale needs a matching compositor fit, not CSS zoom (which breaks legacy
+# pagination coordinates). Keep the client on-device for this session only.
+start_chromium_policy() {
+  /mnt/us/koreader/luajit - "$WINDOW" "$STATE" <<'LUA'
+local window, state = tonumber(arg[1]), arg[2]
+package.path = '/mnt/us/koreader/common/?.lua;/mnt/us/koreader/common/?/init.lua;' .. package.path
+package.cpath = '/mnt/us/koreader/common/?.so;' .. package.cpath
+local socket, json, bit, ffi = require('socket'), require('dkjson'), require('bit'), require('ffi')
+local function exists(path) local f = io.open(path); if f then f:close(); return true end return false end
+local function allowed(url)
+    return type(url) == 'string' and (url:match('^https://pengyaochen%.com/distill[/#?]') ~= nil
+        or url:match('^https://pengyaochen%.com/plainly[/#?]') ~= nil)
+        and not url:match('[?&]kindle=0[&#]') and not url:match('[?&]kindle=0$')
+end
+local portfile = assert(io.open('/mnt/us/system/browser/kindle_browser/DevToolsActivePort'))
+local port = assert(tonumber(portfile:read('*l'))); portfile:close()
+assert(port > 0 and port < 65536)
+local http = require('socket.http'); http.TIMEOUT = 3
+local body, status = http.request('http://127.0.0.1:' .. port .. '/json/list')
+assert(status == 200, 'Chromium diagnostics unavailable')
+local target
+for _, item in ipairs(assert(json.decode(body))) do
+    if item.type == 'page' and allowed(item.url) then target = item; break end
+end
+assert(target, 'No Distill browser page; refusing other targets')
+local path = assert(target.webSocketDebuggerUrl:match('^ws://127%.0%.0%.1:%d+(/devtools/page/[%w%-]+)$'))
+local tcp = assert(socket.tcp()); tcp:settimeout(3); assert(tcp:connect('127.0.0.1', port))
+assert(tcp:send('GET ' .. path .. ' HTTP/1.1\r\nHost: 127.0.0.1:' .. port ..
+    '\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'))
+assert(assert(tcp:receive('*l')):match('^HTTP/1%.1 101 '), 'Chromium websocket rejected')
+local accepted = false
+while true do
+    local line = assert(tcp:receive('*l')); if line == '' then break end
+    if line:lower() == 'sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo=' then accepted = true end
+end
+assert(accepted, 'Invalid Chromium websocket handshake')
+local random = assert(io.open('/dev/urandom', 'rb'))
+local function send_frame(payload, opcode)
+    local size, mask = #payload, assert(random:read(4))
+    assert(size < 65536)
+    local header = string.char(128 + (opcode or 1))
+    if size < 126 then header = header .. string.char(128 + size)
+    else header = header .. string.char(254, math.floor(size / 256), size % 256) end
+    local bytes = {}
+    for i = 1, size do bytes[i] = string.char(bit.bxor(payload:byte(i), mask:byte((i - 1) % 4 + 1))) end
+    assert(tcp:send(header .. mask .. table.concat(bytes)))
+end
+local function read_exact(size, prefix)
+    local data, deadline = prefix or '', socket.gettime() + 3
+    while #data < size do
+        local part, err, partial = tcp:receive(size - #data)
+        data = data .. (part or partial or '')
+        if err and err ~= 'timeout' then error(err) end
+        assert(socket.gettime() < deadline, 'Chromium frame timed out')
+    end
+    return data
+end
+local function receive()
+    tcp:settimeout(0.25)
+    local header, err, partial = tcp:receive(2)
+    if not header then
+        if err == 'timeout' and (not partial or #partial == 0) then return nil end
+        assert(err == 'timeout', err); header = read_exact(2, partial)
+    end
+    local opcode, size = bit.band(header:byte(1), 15), bit.band(header:byte(2), 127)
+    assert(header:byte(2) < 128, 'Unexpected masked server frame')
+    if size == 126 then local n = read_exact(2); size = n:byte(1) * 256 + n:byte(2)
+    elseif size == 127 then
+        local n = read_exact(8); assert(n:sub(1, 4) == string.rep('\0', 4))
+        size = ((n:byte(5) * 256 + n:byte(6)) * 256 + n:byte(7)) * 256 + n:byte(8)
+    end
+    assert(size < 262144, 'Oversized Chromium frame')
+    local payload = read_exact(size)
+    if opcode == 8 then error('Chromium closed the connection') end
+    if opcode == 9 then send_frame(payload, 10); return nil end
+    if opcode == 1 then return assert(json.decode(payload)) end
+end
+local seq, current = 0, target.url
+local function call(method, params)
+    seq = seq + 1; local id, deadline = seq, socket.gettime() + 4
+    send_frame(json.encode({id = id, method = method, params = params or {}}))
+    while socket.gettime() < deadline do
+        local message = receive()
+        if message and message.method == 'Page.frameNavigated' and not message.params.frame.parentId then
+            current = message.params.frame.url
+        end
+        if message and message.id == id then
+            assert(not message.error, json.encode(message.error)); return message.result
+        end
+    end
+    error('Chromium command timed out: ' .. method)
+end
+ffi.cdef[[
+typedef struct _XDisplay Display;
+Display *XOpenDisplay(const char *);
+int XCloseDisplay(Display *);
+int XGetGeometry(Display *, unsigned long, unsigned long *, int *, int *, unsigned int *, unsigned int *, unsigned int *, unsigned int *);
+]]
+local x = ffi.load('X11'); local display = assert(x.XOpenDisplay(nil))
+local root, px, py = ffi.new('unsigned long[1]'), ffi.new('int[1]'), ffi.new('int[1]')
+local width, height, border, depth = ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]')
+local managed, geometry = false, nil
+local native_scale
+local function update()
+    if not allowed(current) or exists(state .. '/suspended') then
+        if managed then call('Emulation.clearDeviceMetricsOverride'); managed = false; geometry = nil end
+        return
+    end
+    assert(x.XGetGeometry(display, window, root, px, py, width, height, border, depth) ~= 0)
+    local size = tonumber(width[0]) .. 'x' .. tonumber(height[0])
+    if size ~= geometry then
+        call('Emulation.setDeviceMetricsOverride', {width = tonumber(width[0]), height = tonumber(height[0]),
+            screenWidth = tonumber(width[0]), screenHeight = tonumber(height[0]),
+            deviceScaleFactor = 1, mobile = false, scale = 1 / native_scale})
+        managed, geometry = true, size
+    end
+end
+local ok, err = pcall(function()
+    local result = call('Runtime.evaluate', {expression = 'window.devicePixelRatio', returnByValue = true})
+    native_scale = assert(tonumber(result.result.value))
+    assert(native_scale >= 1 and native_scale <= 4, 'Unsupported native display scale')
+    call('Page.enable'); update()
+    local ready = assert(io.open(state .. '/chromium-ready', 'w')); ready:write('ready\n'); ready:close()
+    print('Oasis Chromium display policy ready'); io.stdout:flush()
+    while not exists(state .. '/stop') do
+        local message = receive()
+        if message and message.method == 'Page.frameNavigated' and not message.params.frame.parentId then
+            current = message.params.frame.url
+        end
+        update()
+    end
+end)
+if managed then pcall(call, 'Emulation.clearDeviceMetricsOverride') end
+pcall(call, 'Page.disable')
+tcp:close(); random:close(); x.XCloseDisplay(display)
+if not ok then error(err) end
+LUA
+}
 # Input stays entirely in X11: input-only edge/corner windows intercept
 # reserved gestures, with a page-area dismissal window only while bars show.
 # Closing the X connection automatically removes every input window.
@@ -359,6 +502,9 @@ if [ "${1:-}" = '--gesture-self-test' ]; then
   exit $?
 fi
 
+WM_FALLBACK=0
+"$WM" -m >/dev/null 2>&1 || WM_FALLBACK=1
+
 case "${1:-launch}" in
   launch) APP_NAME=Distill; START_URL=https://pengyaochen.com/distill/ ;;
   --plainly) APP_NAME=Plainly; START_URL=https://pengyaochen.com/plainly/ ;;
@@ -378,14 +524,23 @@ echo $$ > "$STATE/pid"
 log "Session starting pid=$$ mode=${1:-launch}"
 WATCHER=
 GESTURES=
+CHROMIUM_POLICY=
 cleanup() {
   trap - EXIT HUP INT TERM
   "$BASE/restore.sh" "$TOKEN"
+  if [ -n "$CHROMIUM_POLICY" ]; then
+    # Let the on-device client undo emulation before closing its connection.
+    POLICY_WAIT=0
+    while kill -0 "$CHROMIUM_POLICY" 2>/dev/null && [ "$POLICY_WAIT" -lt 3 ]; do
+      POLICY_WAIT=$((POLICY_WAIT + 1)); sleep 1
+    done
+    kill "$CHROMIUM_POLICY" 2>/dev/null; wait "$CHROMIUM_POLICY" 2>/dev/null
+  fi
   HELPER_PID=$(cat "$STATE/gesture-pid" 2>/dev/null)
   case "$HELPER_PID" in ''|*[!0-9]*) ;; *) kill "$HELPER_PID" 2>/dev/null ;; esac
   if [ -n "$GESTURES" ]; then kill "$GESTURES" 2>/dev/null; wait "$GESTURES" 2>/dev/null; fi
   if [ -n "$WATCHER" ]; then kill "$WATCHER" 2>/dev/null; wait "$WATCHER" 2>/dev/null; fi
-  rm -f "$STATE/token" "$STATE/pid" "$STATE/window" "$STATE/original" "$STATE/full" "$STATE/stop" "$STATE/gesture-ready" "$STATE/gesture-pid" "$STATE/suspended"
+  rm -f "$STATE/token" "$STATE/pid" "$STATE/window" "$STATE/original" "$STATE/full" "$STATE/stop" "$STATE/gesture-ready" "$STATE/gesture-pid" "$STATE/suspended" "$STATE/chromium-ready"
   rmdir "$STATE" 2>/dev/null
 }
 trap cleanup EXIT HUP INT TERM
@@ -414,7 +569,7 @@ if [ "${1:-}" != '--current' ]; then
 fi
 COUNT=0
 while [ "$COUNT" -lt 40 ]; do
-  ROW=$($WM -l | awk '$NF ~ /^L:A_N:application_/ && $NF ~ /_ID:com.lab126.browser$/ { print $1, $NF; exit }')
+  ROW=$(wm -l | awk '$NF ~ /^L:A_N:application_/ && $NF ~ /_ID:com.lab126.browser(_WT:true)?$/ { print $1, $NF; exit }')
   ACTIVE=$(lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null)
   [ -n "$ROW" ] && [ "$ACTIVE" = com.lab126.browser ] && break
   COUNT=$((COUNT + 1)); sleep 1
@@ -422,13 +577,27 @@ done
 [ "$COUNT" -lt 40 ] || { log 'Browser did not become active within 40 seconds.'; exit 1; }
 WINDOW=${ROW%% *}
 ORIGINAL=${ROW#* }
-case "$ORIGINAL" in *_PC:TS_ID:com.lab126.browser) ;; *) log 'Unexpected browser title; no change made.'; exit 1;; esac
+case "$ORIGINAL" in *_PC:TS_ID:com.lab126.browser|L:A_N:application_PC:TS_ID:com.lab126.browser_WT:true) ;; *) log 'Unexpected browser title; no change made.'; exit 1;; esac
 FULL=$(printf '%s' "$ORIGINAL" | sed 's/_PC:TS_/_PC:N_/')
 printf '%s\n' "$WINDOW" > "$STATE/window"
 printf '%s\n' "$ORIGINAL" > "$STATE/original"
 printf '%s\n' "$FULL" > "$STATE/full"
-# Require the native viewport policy before expanding the old browser surface.
-install_viewport_policy || { log 'Native viewport policy unavailable; toolbar retained.'; exit 1; }
+# Legacy Mesquite needs the native viewport policy; stock Chromium does not
+# expose that hook and uses ordinary resize-aware DOM geometry.
+case "$ORIGINAL" in
+  *_ID:com.lab126.browser_WT:true)
+    log 'Stock Chromium browser; starting on-device display policy.'
+    start_chromium_policy &
+    CHROMIUM_POLICY=$!
+    POLICY_COUNT=0
+    while [ ! -f "$STATE/chromium-ready" ] && [ "$POLICY_COUNT" -lt 8 ]; do
+      kill -0 "$CHROMIUM_POLICY" 2>/dev/null || { log 'Chromium display policy failed; toolbar retained.'; exit 1; }
+      POLICY_COUNT=$((POLICY_COUNT + 1)); sleep 1
+    done
+    [ -f "$STATE/chromium-ready" ] || { log 'Chromium display policy unavailable; toolbar retained.'; exit 1; }
+    ;;
+  *) install_viewport_policy || { log 'Native viewport policy unavailable; toolbar retained.'; exit 1; } ;;
+esac
 # Do not hide the escape controls until native input windows are confirmed.
 start_gestures &
 GESTURES=$!
@@ -447,12 +616,15 @@ if [ "$MAX_SECONDS" -gt 0 ]; then
   ) &
   WATCHER=$!
 fi
-"$WM" -i -r "$WINDOW" -T "$FULL" || exit 1
+wm -i -r "$WINDOW" -T "$FULL" || exit 1
 log "Fullscreen active window=$WINDOW; top-edge swipe reveals toolbar; sleep preserves session."
 WAS_ASLEEP=0
 WAKE_GRACE=0
 while [ ! -f "$STATE/stop" ]; do
   kill -0 "$GESTURES" 2>/dev/null || { log 'Gesture handler exited; restoring toolbar.'; break; }
+  if [ -n "$CHROMIUM_POLICY" ]; then
+    kill -0 "$CHROMIUM_POLICY" 2>/dev/null || { log 'Chromium display policy exited; restoring toolbar.'; break; }
+  fi
   POWER_STATE=$(lipc-get-prop com.lab126.powerd state 2>/dev/null)
   if [ "$POWER_STATE" != active ]; then
     : > "$STATE/suspended"
@@ -462,7 +634,7 @@ while [ ! -f "$STATE/stop" ]; do
   fi
   if [ "$WAS_ASLEEP" -eq 1 ]; then
     WAS_ASLEEP=0; WAKE_GRACE=5
-    "$WM" -i -r "$WINDOW" -T "$FULL" || break
+    wm -i -r "$WINDOW" -T "$FULL" || break
     rm -f "$STATE/suspended"
     log 'Wake: fullscreen restored without navigation.'
   fi
@@ -473,7 +645,7 @@ while [ ! -f "$STATE/stop" ]; do
   else
     WAKE_GRACE=0
   fi
-  CURRENT=$($WM -l | awk -v id="$WINDOW" '$1 == id { print $NF; exit }')
+  CURRENT=$(wm -l | awk -v id="$WINDOW" '$1 == id { print $NF; exit }')
   [ "$CURRENT" = "$FULL" ] || [ "$CURRENT" = "$ORIGINAL" ] || break
   sleep 1
 done

@@ -1,5 +1,42 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-25: Oasis launcher compatibility
+
+The additional Oasis (1264 × 1680, firmware 5.18.2.1.1, armhf) ships a
+KOReader `wmctrl` linked to the unavailable soft-float ELF loader. The native
+session and restore scripts probe `wmctrl -m`; working binaries keep their
+existing path. Otherwise, `restore.sh --wmctrl` lists root children through
+LuaJIT/native libX11, reads `_NET_WM_NAME`, and sets both `_NET_WM_NAME` and
+`WM_NAME`. Chromium leaves `WM_NAME` unset, so an initial xwininfo-based approach
+was insufficient. The fallback accepts only the launcher's list/rename
+operations. No KOReader binary, loader or stock library is replaced. Exact
+window/title ownership checks and the restore lifecycle remain in force.
+
+The stock Chromium title adds `_WT:true`. Only that exact additional browser
+title selects the Chromium path; legacy Mesquite retains its existing native
+viewport policy. A LuaSocket/dkjson client uses Chromium's existing loopback
+DevTools endpoint, discovered from `DevToolsActivePort`, and attaches only to a
+Distill/Plainly page on the allowlisted HTTPS origin. It reads the native pixel
+ratio, then sets viewport metrics to the physical X11 browser window and fits
+the compositor at its reciprocal scale (0.5 on this Oasis). CSS zoom is not
+used: pagination and native touch coordinates retain one consistent system.
+The client lives on the Kindle for the fullscreen session, so no computer or
+SSH tunnel is needed after installation. Native bars resize its metrics; page
+navigation outside the app/`kindle=0` and suspension clear emulation; wake
+reapplies it. Session termination clears emulation, closes the client and
+restores the title. Policy startup failure retains the bars; helper exit ends
+the session. No new diagnostics listener, vendor patch, autostart or
+sleep-prevention setting is installed. The owner's explicit DevTools approval
+for this Oasis setup was obtained before the host-side inspection tunnel.
+
+Installation is device-local; this session targets only the Oasis. The existing
+PW3 installation and production website are unchanged. No schema, authentication
+model, progress coordinates or website pagination changes. On-device validation
+covers the actual Home cover launch, native XTest menu/font/page taps and
+toolbar gestures, illustration fitting, zero reader document overflow, manual
+restore/cleanup and power-service sleep/wake. See WORK_LOG.md for evidence and
+the distinction from an owner's finger/button/cover acceptance test.
+
 ## 2026-11-14: Listen highlights the spoken sentence
 
 For recordings whose unit timings carry `sentences` (see `docs/distill/ERD.md`, Assembly).

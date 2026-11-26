@@ -268,8 +268,17 @@ def test_kindle_script_is_es5():
         assert not re.search(pattern, src), pattern
 
 
+@pytest.mark.parametrize('arguments', [['--unsupported'], ['-i', '-r', '0x123'], ['-l', '-T', 'unexpected']])
+def test_native_window_fallback_rejects_unknown_operations(arguments):
+    import subprocess
+
+    command = ['sh', str(ROOT / 'deploy/kindle/restore.sh'), '--wmctrl']
+    assert subprocess.run(command + arguments).returncode == 1
+
+
+@pytest.mark.parametrize('engine', ['mesquite', 'chromium'])
 @pytest.mark.parametrize('scenario', ['home', 'sleep', 'helper_failure', 'policy_failure'])
-def test_native_launcher_restores_and_cleans_up(tmp_path, scenario):
+def test_native_launcher_restores_and_cleans_up(tmp_path, scenario, engine):
     """Exercise shell supervision with fake native tools, without touching X11."""
     import os
     import subprocess
@@ -278,6 +287,8 @@ def test_native_launcher_restores_and_cleans_up(tmp_path, scenario):
     state = tmp_path / 'state'
     title = tmp_path / 'title'
     original = 'L:A_N:application_PC:TS_ID:com.lab126.browser'
+    if engine == 'chromium':
+        original += '_WT:true'
     title.write_text(original)
     counter = tmp_path / 'counter'
     counter.write_text('0')
@@ -290,7 +301,9 @@ def test_native_launcher_restores_and_cleans_up(tmp_path, scenario):
         path.chmod(0o755)
         return path
 
-    wm = executable('wmctrl', '''if [ "$1" = '-l' ]; then
+    wm = executable('wmctrl', '''if [ "$1" = '-m' ]; then
+exit 0
+elif [ "$1" = '-l' ]; then
 cat "$TEST_TITLE" | awk '{print "0x123 0 kindle " $0}'
 else
 printf '%s' "$5" > "$TEST_TITLE"
@@ -309,6 +322,11 @@ else echo com.lab126.browser; fi
 fi
 ''')
     helper = '''mock_viewport_policy() { [ "$TEST_SCENARIO" != policy_failure ]; }
+start_chromium_policy() {
+  if [ "$TEST_SCENARIO" = policy_failure ]; then return 1; fi
+  echo ready > "$STATE/chromium-ready"
+  while [ ! -f "$STATE/stop" ]; do /bin/sleep 0.01; done
+}
 start_gestures() {
   echo ready > "$STATE/gesture-ready"
   if [ "$TEST_SCENARIO" = helper_failure ]; then /bin/sleep 0.12; return; fi
@@ -334,11 +352,14 @@ start_gestures() {
                DISTILL_FULLSCREEN_SECONDS='0')
     result = subprocess.run(['sh', str(script), '--current'], env=env,
                             capture_output=True, text=True, timeout=10)
-    assert result.returncode == (1 if scenario == 'policy_failure' else 0), result.stdout + result.stderr
+    policy_failed = scenario == 'policy_failure'
+    assert result.returncode == (1 if policy_failed else 0), result.stdout + result.stderr
     assert title.read_text() == original
     assert not state.exists()
-    if scenario == 'policy_failure':
-        assert 'Native viewport policy unavailable; toolbar retained.' in result.stdout
+    if policy_failed:
+        message = ('Chromium display policy failed; toolbar retained.' if engine == 'chromium'
+                   else 'Native viewport policy unavailable; toolbar retained.')
+        assert message in result.stdout
         assert 'Fullscreen active' not in result.stdout
     elif scenario == 'sleep':
         assert 'Wake: fullscreen restored without navigation.' in result.stdout

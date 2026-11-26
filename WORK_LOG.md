@@ -3529,3 +3529,80 @@ import changed only book 63; deployed; post-deploy drift 0, live integrity ok,
 FK 0, 70 books, anonymous API 401. Chrome check of book page and update chapter
 table. Staging/evidence: /private/tmp/distill-nvidia-update-20261111/. Audio:
 all 23 chapters re-recorded with make_audio --deploy.
+
+
+## 2026-11-25 — Oasis Distill installation preflight
+
+User requested full-screen Distill installation and font/layout tuning on the additional jailbroken Kindle Oasis at `192.168.1.78`, explicitly preserving the previous Kindle. Read the existing native launcher and shared Kindle settings implementation. Port 22 timed out; SSH responds on port 2222, but root authentication rejects both the default local SSH identities and the existing Kindle-specific identity. Installation and physical layout verification are pending user-provided SSH credentials. No device application/configuration files or production website assets changed; the previous Kindle was not contacted. Existing reader font controls are per-device cookies (`kfs`, `kff`, app-path scoped); UI sizing/margins currently have no settings controls. No application code, architecture, schema or product behavior change, so ERD/PRD updates are not required for this preflight.
+
+User enabled KOReader passwordless login and restarted SSH; connection succeeds
+to the verified Oasis MAC ending `7f:01`, firmware 5.18.2.1.1 / Linux 4.1.15,
+1264×1680 portrait. A proposed persistent key addition was rejected by automatic
+approval review and was not performed; installation uses a temporary existing
+authenticated SSH connection instead. The Oasis's KOReader v2026.07.1 LuaJIT
+runs on armhf, but its `wmctrl` requires the missing `/lib/ld-linux.so.3`.
+Added a local launcher fallback using xwininfo/LuaJIT/native libX11, preserving
+the working wmctrl path on older devices and leaving KOReader/system libraries
+untouched. Installed Distill and recovery Home shortcuts, covers and runtime
+under `/mnt/us/distill-fullscreen/`; no prior Distill installation existed.
+The installation input is retained in `install-20261125/`. On-device gesture
+self-test passes and exact native window titles can be listed. Local existing
+launcher/lifecycle/viewport tests pass (23); a regression for the Oasis's quoted
+xwininfo title format was added and awaits the final run. Physical browser
+launch and layout/font tuning are pending exit from KOReader to Home. Shared
+ERD/PRD and launcher README updated. Previous Kindle not contacted, production
+website not deployed, no commit requested or made.
+
+Final Oasis installation verified 2026-11-25/26. The newer stock browser is
+Chromium 75, not Mesquite; it sets only `_NET_WM_NAME` and appends `_WT:true`.
+Replaced the initial xwininfo fallback with direct LuaJIT/libX11 property reads
+and added an exact Chromium title branch. The owner's explicit approval was
+obtained after automatic review initially blocked the DevTools inspection
+tunnel. The final on-device LuaSocket/dkjson client uses only the browser's
+existing loopback endpoint, scopes itself to the app URLs, derives the native
+pixel ratio and fits viewport metrics to the physical X window. No CSS zoom,
+new listener, vendor patch, account migration or computer dependency. Mesquite
+retains its previous viewport policy. An integer-only native `sleep` command
+was caught during cleanup testing; the corrected runtime uses whole seconds,
+and the final restore test cleans up normally without that error.
+
+Configured through Distill's own controls: size 8/10 (50px), 黑体 (installed
+STHeiti Medium), saved as Oasis browser preferences. Native XTest confirms top
+tap opens settings; A+ then A− returns to 8; Close works; right/left taps page
+forward/back; bottom-left corner and top-edge swipe reveal native bars; outside
+tap dismisses them without a page turn. Illustration in 正义之心 chapter 2 loads
+fully (628×101) with its caption. Fullscreen reader: 1264×1680 document, no
+document overflow, 1192×1500 prose viewport, 36px side margins and 90px top/bottom
+UI. The shorter 1264×1464 browser window repaginates correctly when bars show.
+Font settings persist through chapter navigation and relaunch.
+
+Actual installed Home-cover tap opens signed-in full-screen Distill. Home exit
+cleans up; the installed recovery shortcut restores normal bars, clears state
+and returns the browser to its original 632×732 CSS viewport / 2× pixel ratio.
+Power-service sleep/wake passes active → screenSaver → active with the same
+session PID and restored fullscreen/scale; a physical finger/button/cover trial
+remains a separate owner acceptance check. Final local shell syntax and all 30
+shared Kindle tests pass, including both engine lifecycle/failure branches.
+Installed session/restore/shortcut SHA256 hashes exactly match local sources;
+session `20a3affbbfc621c2cbe5c922dcee39acca89dfa326150bc6415f4a8a047d0eaf`,
+restore `90f5ad0f2c950db8822fb6dc5d16595cc752c2d268d0561e990f9b6a4cfd9b86`.
+Screenshots retained in `/private/tmp/distill-oasis-*.png`; final reader capture
+is `/private/tmp/distill-oasis-final.png`. Updated shared ERD/PRD and device
+README. No production deployment or commit. The previous Kindle was never
+contacted or updated; no SSH key was added to either device. Temporary host
+inspection forwarding is closed after verification; on-device full-screen
+helpers continue independently.
+
+2026-11-26 — Source publication authorized by the owner. Re-ran shell syntax
+checks and all 30 shared Kindle tests successfully. Regression coverage runs
+Home exit, sleep/wake, helper failure and policy startup failure against both
+Mesquite and Chromium, verifying original-title restoration and session-state
+cleanup. Existing Mesquite policy tests cover navigation, scale/pan resets,
+pause/resume, unload and sidecar installation. Confirmed the legacy viewport
+policy/installer is byte-for-byte identical to HEAD and shared reader JS/CSS
+has no changes. These are simulated native regression tests, not a new physical
+test of the older Kindle. Commit scope is the Oasis launcher compatibility,
+tests, device README, shared ERD/PRD and this Oasis work-log entry; unrelated
+publication notes and edited photos are excluded. Publishing the Git source
+does not deploy to either device or the website; the older Kindle remains
+untouched, and the already verified Oasis installation is unchanged.

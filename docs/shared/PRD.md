@@ -1,5 +1,27 @@
 # Shared platform — Product Requirements
 
+## 2026-11-25: Additional Kindle Oasis installation
+
+Install Distill Fullscreen and Restore Distill Toolbar on the owner's additional
+Oasis while preserving the previous Kindle's installed files and preferences.
+The launcher must support firmware whose bundled window helper cannot run,
+without changing KOReader or system libraries. Reading font family and size
+remain saved in the Oasis browser's own cookies. UI size, spacing and margins
+currently have no user-facing settings. No shared website or default-font change
+is part of this device installation.
+
+The installed Home cover opens signed-in Distill without status/address bars.
+The Oasis's native 2× Chromium display scale is fitted to the physical screen;
+the reader uses a 1192×1500 content rectangle inside 1264×1680 fullscreen, with
+36px side margins and 90px top/bottom UI regions. Size 8/10 (50px), 黑体 was
+selected through the reader controls and persists across chapter changes and
+relaunches. Tap the top reading area for A−/A+ and font controls. The reserved
+top-edge swipe or bottom-left corner reveals the native bars; an outside tap
+dismisses them without turning the page. Restore Distill Toolbar returns the
+normal browser. Home exit cleans up, and normal sleep/wake preserves the
+session. On-device native-input and power-service checks pass; the owner's
+physical finger/button/cover acceptance remains a separate check.
+
 ## 2026-11-14: Tables turn like pages
 
 A table in the web reader is part of the page, never a box that scrolls on its own. A table taller than the page continues on the next page, split between rows, with its header row repeated at the top of each continuation page. A wide table fits the page width (cells wrap; on a phone the type is smaller, smallest for tables of 7 or more columns). A swipe, tap, key or wheel that starts on a table turns the page like anywhere else.
