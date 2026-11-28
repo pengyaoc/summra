@@ -1,5 +1,32 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-27: Oasis first-document sizing
+
+The Chromium launch path first opens the existing public 32px app-branding
+image with a `native-startup=1` marker. Native browser launch rejects
+`about:blank`, so no about-URL launch is used. Its on-device client waits for
+that exact image target, hides it against white, sets compositor metrics, and
+signals readiness.
+Only after X11 reports the physical fullscreen width/height does it navigate
+to the allowlisted app URL. This keeps the app document from painting at the
+browser's native 2× scale before calibration. Endpoint/bootstrap-target discovery
+has a bounded wait; setup failure retains the native bars. `--current` keeps
+its existing page and does not perform bootstrap navigation. Firmware that
+selects Mesquite despite having a Chromium binary falls back to its normal URL
+launch after the unchanged Mesquite policy is ready.
+
+Suspension now preserves the current compositor metrics and reasserts them on
+wake; it no longer clears them and exposes the unscaled page before the
+supervisor notices wake. Leaving app URLs and normal cleanup still clear
+emulation. This supersedes the suspension behavior in the November 25 entry.
+No server, shared reader JS/CSS, saved-font, progress or schema changes.
+Installed and verified on the Oasis November 28: the app document starts at
+1264×1680 / DPR 1; first visible reading frames use the saved 50px Hei font on
+book open and an actual reload. A continuous 46-sample sleep/wake trace retains
+those dimensions/font without a DPR-2 interval. Temporary first-document
+instrumentation was removed after verification. The older Kindle was not
+contacted. See WORK_LOG.md for evidence and installation details.
+
 ## 2026-11-25: Oasis launcher compatibility
 
 The additional Oasis (1264 × 1680, firmware 5.18.2.1.1, armhf) ships a

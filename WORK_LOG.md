@@ -3606,3 +3606,94 @@ tests, device README, shared ERD/PRD and this Oasis work-log entry; unrelated
 publication notes and edited photos are excluded. Publishing the Git source
 does not deploy to either device or the website; the older Kindle remains
 untouched, and the already verified Oasis installation is unchanged.
+
+## 2026-11-27 — Oasis first-load oversized text
+
+Owner reported a one-second oversized page before correct layout; inspected the
+attached HEIC photograph via a temporary PNG conversion. Reconnected to the
+Oasis only, using its existing SSH mode and the previously approved scoped
+DevTools tunnel. The existing helper remains alive, but its suspension path
+deliberately clears emulation (the sleeping page reports 632×840 / DPR 2),
+leaving a wake-time window before the supervisor reapplies calibration.
+Prepared a device-only fix: preserve metrics while asleep and reassert on wake;
+cold Chromium launch opens about:blank, discovers that exact target within a
+bounded wait, establishes metrics and waits for the native fullscreen rectangle
+before navigating to Distill. Mesquite retains its original policy/normal URL
+path; --current keeps the current page. No website/shared-reader changes or
+font preference changes. Extended regression coverage to exercise both normal
+Home launches and --current across both engines, including cleanup and startup
+failure; initial run passes all 38 tests and shell syntax. Shared ERD/PRD and
+device README updated. Older Kindle not contacted.
+
+Physical reproduction/reinstallation is pending: the Oasis entered screensaver
+and its SSH port now times out. Asked the owner to wake it and keep Distill open.
+No new launcher has been installed, committed or pushed in this follow-up yet;
+the prior verified version remains on the device. Reload/first-paint probe and
+wake request were started on the existing connection but have not returned;
+they must be reviewed/closed when connectivity returns. Evidence remains under
+/private/tmp/distill-oasis-*; the owner's photograph is not added to Git.
+
+The disconnected SSH master/tunnel is now gone; the queued SSH wake command
+ended with timeout and the host reload probe failed at its initial HTTP fetch
+(ECONNRESET), before installing any in-page instrumentation or reloading the
+reader. No background probe remains waiting to run on reconnection.
+
+2026-11-28 — Reconnected to the owner-confirmed awake Oasis (same verified MAC),
+backed up its prior runtime as `session.sh.before-firstpaint-20261128`, and
+installed/tested the fix. The first native-launch trial rejected about:blank
+with an Invalid Protocol alert. Replaced that unsupported bootstrap with the
+existing public `/distill/app-icons/icon-32.png?native-startup=1` image, wait for
+that exact target, and hide it against white before sizing and app navigation.
+The initial alert was dismissed; clean subsequent launch has no alert. No
+server asset or route was created. Embedded Lua is compiled on-device before
+running. Mesquite's viewport source/installer and shared reader assets remain
+unchanged.
+
+On-device first-document instrumentation (temporary test-only hook) confirmed
+the library starts at 1264×1680 / DPR 1, with 40px UI at first visible frame.
+Book open: document starts at DPR 1; first visible frame at 253ms is size 8/Hei,
+50px, 1264×1680. Actual page reload creates a new document and its first visible
+frame at 345ms has the same font/geometry. No later first-paint sample changes
+to DPR 2 or oversized text. An initial host probe falsely failed because it
+included old console history and stopped its rAF sampling before a slow image
+finished; corrected verification uses a fresh per-document field, waits for
+the first visible frame and samples afterward. Final successful evidence:
+`/private/tmp/distill-oasis-firstpaint-reader-verified-20261128.json`.
+
+Power-service sleep/wake passes active → screenSaver → active with the same
+session PID. All 46 continuous samples across 9.4 seconds remain DPR 1,
+1264×1680, font 50px; no native-size interval. Evidence:
+`/private/tmp/distill-oasis-wake-verified-20261128.json`. A cold-start probe ran
+on-device so a browser restart/diagnostics-port change could not miss the
+first document; this test-only code is removed from the final normal launcher.
+Latest local shell syntax and all 38 shared Kindle tests pass, covering Home
+launch and --current for both engines and startup/cleanup failures. Shared
+ERD/PRD and device README reflect the implemented HTTP bootstrap and completed
+validation. Final normal-runtime installation and host-tool cleanup follow;
+the older Kindle was never contacted. No website deployment or Git publication
+is part of this follow-up request.
+
+Final normal runtime installed and started successfully from Home; on-device
+embedded-Lua compilation passes and no test-hook code remains. Installed and
+local `session.sh` SHA256 both equal
+`35ad868bbef3647d41d19ea24d571727acfe77608a4ff523933b5b5dc8ce7ac0`.
+Normal startup logs show fullscreen activation before app navigation. The
+source/docs follow-up remains local and uncommitted; neither Kindle's website
+assets nor the older Kindle's installed files changed. The Oasis retains its
+original size 8 / Hei preferences. Final normal-runtime inspection confirms
+50px font, DPR 1, 1264×1680 viewport/document with no overflow, and no remaining
+probe field. The optional final screenshot transfer lost SSH after this check;
+its truncated PNG was rejected and removed rather than treated as evidence.
+The successful first-document and sleep/wake JSON traces remain the primary
+verification artifacts. The disconnected host SSH master/tunnel is gone and
+there are no pending measurement commands.
+
+2026-11-28 — Owner authorized committing and pushing the first-load fix and
+documentation. Pre-publication checks pass: all 38 shared Kindle tests, shell
+syntax and diff whitespace; the legacy Mesquite viewport policy/installer and
+shared reader assets remain unchanged. The committed launcher source retains
+the exact SHA256 already verified on the Oasis. Scope includes only this
+first-load fix, its regressions, device README, shared ERD/PRD and this work-log
+section; unrelated publication notes and edited photos are excluded. This
+publication performs no additional device installation or website deployment;
+the other Kindle remains unchanged.

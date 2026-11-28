@@ -1,5 +1,17 @@
 # Shared platform — Product Requirements
 
+## 2026-11-27: Correct size on the first Oasis page
+
+Distill must first show its content at the configured size, without an initial
+oversized version that shrinks a second later. On the Oasis, a small public
+branding image is hidden against white while fullscreen and scale are prepared;
+only then is the app opened. Sleep retains the calibrated scale so waking does
+not intentionally revert to oversized text. Existing font controls/preferences, toolbar recovery
+and the older Kindle's Mesquite behavior remain. Installed November 28;
+on-device traces verify calibrated app creation, correct first visible font on
+book open/reload, and stable font/viewport through sleep/wake. The older Kindle
+was not updated.
+
 ## 2026-11-25: Additional Kindle Oasis installation
 
 Install Distill Fullscreen and Restore Distill Toolbar on the owner's additional

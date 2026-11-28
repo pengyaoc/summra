@@ -277,8 +277,9 @@ def test_native_window_fallback_rejects_unknown_operations(arguments):
 
 
 @pytest.mark.parametrize('engine', ['mesquite', 'chromium'])
+@pytest.mark.parametrize('mode', ['--current', 'launch'])
 @pytest.mark.parametrize('scenario', ['home', 'sleep', 'helper_failure', 'policy_failure'])
-def test_native_launcher_restores_and_cleans_up(tmp_path, scenario, engine):
+def test_native_launcher_restores_and_cleans_up(tmp_path, scenario, engine, mode):
     """Exercise shell supervision with fake native tools, without touching X11."""
     import os
     import subprocess
@@ -310,6 +311,12 @@ printf '%s' "$5" > "$TEST_TITLE"
 fi
 ''')
     executable('sleep', '/bin/sleep 0.05\n')
+    chromium = executable('chromium', 'exit 0\n') if engine == 'chromium' else tmp_path / 'no-chromium'
+    executable('lipc-set-prop', '''if [ "$2" = start ]; then
+printf '%s\n' "$3" >> "$TEST_LAUNCHES"
+: > "$TEST_STARTED"
+fi
+''')
     executable('lipc-get-prop', '''if [ "$2" = state ]; then
 n=$(cat "$TEST_COUNTER"); n=$((n+1)); echo "$n" > "$TEST_COUNTER"
 if [ "$TEST_SCENARIO" = sleep ] && [ "$n" -ge 2 ] && [ "$n" -le 4 ]; then
@@ -317,12 +324,14 @@ if [ "$TEST_SCENARIO" = sleep ] && [ "$n" -ge 2 ] && [ "$n" -le 4 ]; then
 else echo active; fi
 else
 n=$(cat "$TEST_COUNTER")
-if [ "$n" -ge 8 ]; then echo com.lab126.KPPMainApp
+if [ "$TEST_MODE" = launch ] && [ ! -f "$TEST_STARTED" ]; then echo com.lab126.KPPMainApp
+elif [ "$n" -ge 8 ]; then echo com.lab126.KPPMainApp
 else echo com.lab126.browser; fi
 fi
 ''')
     helper = '''mock_viewport_policy() { [ "$TEST_SCENARIO" != policy_failure ]; }
 start_chromium_policy() {
+  printf '%s' "$CHROMIUM_START_URL" > "$TEST_BOOTSTRAP"
   if [ "$TEST_SCENARIO" = policy_failure ]; then return 1; fi
   echo ready > "$STATE/chromium-ready"
   while [ ! -f "$STATE/stop" ]; do /bin/sleep 0.01; done
@@ -340,6 +349,7 @@ start_gestures() {
     source = source.replace('BASE=/mnt/us/distill-fullscreen/native', f'BASE={tmp_path}')
     source = source.replace('STATE=/tmp/distill-native-fullscreen', f'STATE={state}')
     source = source.replace('WM=/mnt/us/koreader/wmctrl', f'WM={wm}')
+    source = source.replace('CHROMIUM=/usr/bin/chromium/bin/kindle_browser', f'CHROMIUM={chromium}')
     restore = (ROOT / 'deploy/kindle/restore.sh').read_text()
     restore = restore.replace('STATE=/tmp/distill-native-fullscreen', f'STATE={state}')
     restore = restore.replace('WM=/mnt/us/koreader/wmctrl', f'WM={wm}')
@@ -349,13 +359,25 @@ start_gestures() {
     script.write_text(source)
     env = dict(os.environ, PATH=f'{bindir}:' + os.environ['PATH'],
                TEST_TITLE=str(title), TEST_COUNTER=str(counter), TEST_SCENARIO=scenario,
+               TEST_MODE=mode, TEST_STARTED=str(tmp_path / 'started'),
+               TEST_LAUNCHES=str(tmp_path / 'launches'), TEST_BOOTSTRAP=str(tmp_path / 'bootstrap'),
                DISTILL_FULLSCREEN_SECONDS='0')
-    result = subprocess.run(['sh', str(script), '--current'], env=env,
+    result = subprocess.run(['sh', str(script), mode], env=env,
                             capture_output=True, text=True, timeout=10)
     policy_failed = scenario == 'policy_failure'
     assert result.returncode == (1 if policy_failed else 0), result.stdout + result.stderr
     assert title.read_text() == original
     assert not state.exists()
+    if mode == 'launch':
+        launch_url = ('https://pengyaochen.com/distill/app-icons/icon-32.png?native-startup=1'
+                      if engine == 'chromium' else 'https://pengyaochen.com/distill/')
+        assert (tmp_path / 'launches').read_text().splitlines() == [
+            'app://com.lab126.browser/?view=' + launch_url]
+    else:
+        assert not (tmp_path / 'launches').exists()
+    if engine == 'chromium':
+        assert (tmp_path / 'bootstrap').read_text() == (
+            'https://pengyaochen.com/distill/' if mode == 'launch' else '')
     if policy_failed:
         message = ('Chromium display policy failed; toolbar retained.' if engine == 'chromium'
                    else 'Native viewport policy unavailable; toolbar retained.')

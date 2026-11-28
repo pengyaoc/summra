@@ -40,8 +40,9 @@ and 2× scaling. Its session uses KOReader's bundled LuaSocket/dkjson modules
 and Chromium's existing **loopback-only** DevTools endpoint to fit the physical
 window at the matching scale, with correct pagination/touch coordinates.
 The client runs on-device and needs no computer connection. It is scoped to
-HTTPS pengyaochen.com Distill/Plainly pages (excluding `kindle=0`), clears
-emulation on suspension/leaving the app, and undoes it on normal cleanup.
+HTTPS pengyaochen.com Distill/Plainly pages (excluding `kindle=0`), preserves
+calibration during sleep, clears emulation when leaving the app, and undoes it
+on normal cleanup.
 No new listening port or browser/vendor source changes are installed. Obtain
 the owner's authorization before inspecting their authenticated DevTools
 session during installation. Mesquite devices keep their original policy.
@@ -54,6 +55,17 @@ Home cleanup. Power-service sleep/wake is checked separately in WORK_LOG.md;
 physical finger/button/cover acceptance is still the owner's check. The
 reader's top tap opens font/size settings. UI scale/margins currently have no
 settings controls; they are calibrated by the device launcher.
+
+First-paint fix installed and verified 2026-11-28: Chromium first opens the
+existing public `app-icons/icon-32.png?native-startup=1` image. The client waits
+for that exact target and hides it against white while the launcher establishes
+fullscreen and compositor sizing, then navigates to the app URL. The stock
+native launcher rejects `about:blank`; no about-URL launch is used. Sleep
+preserves the current scale and wake reasserts it. On-device first-document
+traces verify correct scale from app creation and the saved 50px font in the
+first visible frame on book open/reload; sleep/wake retains both. The Mesquite
+launch/policy path is retained. Reinstall `session.sh` explicitly on each
+intended device; the previous Kindle was not reinstalled or contacted.
 
 With Kindle connected as USB storage, substitute its actual mount point:
 

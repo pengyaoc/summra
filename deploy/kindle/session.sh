@@ -4,6 +4,8 @@ export DISPLAY=:0
 BASE=/mnt/us/distill-fullscreen/native
 STATE=/tmp/distill-native-fullscreen
 WM=/mnt/us/koreader/wmctrl
+CHROMIUM=/usr/bin/chromium/bin/kindle_browser
+CHROMIUM_BOOTSTRAP='https://pengyaochen.com/distill/app-icons/icon-32.png?native-startup=1'
 wm() {
   if [ "$WM_FALLBACK" -eq 1 ]; then /bin/sh "$BASE/restore.sh" --wmctrl "$@"
   else "$WM" "$@"; fi
@@ -131,8 +133,8 @@ fi
 # 2x scale needs a matching compositor fit, not CSS zoom (which breaks legacy
 # pagination coordinates). Keep the client on-device for this session only.
 start_chromium_policy() {
-  /mnt/us/koreader/luajit - "$WINDOW" "$STATE" <<'LUA'
-local window, state = tonumber(arg[1]), arg[2]
+  /mnt/us/koreader/luajit - "$WINDOW" "$STATE" "${CHROMIUM_START_URL:-}" "$CHROMIUM_BOOTSTRAP" <<'LUA'
+local window, state, start_url, bootstrap_url = tonumber(arg[1]), arg[2], arg[3], arg[4]
 package.path = '/mnt/us/koreader/common/?.lua;/mnt/us/koreader/common/?/init.lua;' .. package.path
 package.cpath = '/mnt/us/koreader/common/?.so;' .. package.cpath
 local socket, json, bit, ffi = require('socket'), require('dkjson'), require('bit'), require('ffi')
@@ -142,16 +144,24 @@ local function allowed(url)
         or url:match('^https://pengyaochen%.com/plainly[/#?]') ~= nil)
         and not url:match('[?&]kindle=0[&#]') and not url:match('[?&]kindle=0$')
 end
-local portfile = assert(io.open('/mnt/us/system/browser/kindle_browser/DevToolsActivePort'))
-local port = assert(tonumber(portfile:read('*l'))); portfile:close()
-assert(port > 0 and port < 65536)
-local http = require('socket.http'); http.TIMEOUT = 3
-local body, status = http.request('http://127.0.0.1:' .. port .. '/json/list')
-assert(status == 200, 'Chromium diagnostics unavailable')
-local target
-for _, item in ipairs(assert(json.decode(body))) do
-    if item.type == 'page' and allowed(item.url) then target = item; break end
-end
+local http = require('socket.http'); http.TIMEOUT = 1
+local target, port
+local discovery_deadline = socket.gettime() + 5
+repeat
+    local portfile = io.open('/mnt/us/system/browser/kindle_browser/DevToolsActivePort')
+    if portfile then port = tonumber(portfile:read('*l')); portfile:close() end
+    if port and port > 0 and port < 65536 then
+        local body, status = http.request('http://127.0.0.1:' .. port .. '/json/list')
+        if status == 200 then
+            for _, item in ipairs(json.decode(body) or {}) do
+                local selected = allowed(start_url) and item.url == bootstrap_url
+                    or not allowed(start_url) and allowed(item.url)
+                if item.type == 'page' and selected then target = item; break end
+            end
+        end
+    end
+    if not target then socket.sleep(0.1) end
+until target or socket.gettime() >= discovery_deadline
 assert(target, 'No Distill browser page; refusing other targets')
 local path = assert(target.webSocketDebuggerUrl:match('^ws://127%.0%.0%.1:%d+(/devtools/page/[%w%-]+)$'))
 local tcp = assert(socket.tcp()); tcp:settimeout(3); assert(tcp:connect('127.0.0.1', port))
@@ -225,17 +235,25 @@ typedef struct _XDisplay Display;
 Display *XOpenDisplay(const char *);
 int XCloseDisplay(Display *);
 int XGetGeometry(Display *, unsigned long, unsigned long *, int *, int *, unsigned int *, unsigned int *, unsigned int *, unsigned int *);
+int XDefaultScreen(Display *);
+int XDisplayWidth(Display *, int);
+int XDisplayHeight(Display *, int);
 ]]
 local x = ffi.load('X11'); local display = assert(x.XOpenDisplay(nil))
 local root, px, py = ffi.new('unsigned long[1]'), ffi.new('int[1]'), ffi.new('int[1]')
 local width, height, border, depth = ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]'), ffi.new('unsigned int[1]')
-local managed, geometry = false, nil
+local managed, geometry, sleeping = false, nil, false
+local bootstrapping = allowed(start_url)
 local native_scale
 local function update()
-    if not allowed(current) or exists(state .. '/suspended') then
+    if not bootstrapping and not allowed(current) then
         if managed then call('Emulation.clearDeviceMetricsOverride'); managed = false; geometry = nil end
         return
     end
+    -- Keep the last correct compositor metrics during sleep. Clearing them
+    -- lets the browser paint its native 2x page before the wake loop runs.
+    if exists(state .. '/suspended') then sleeping = true; return end
+    if sleeping then sleeping = false; geometry = nil end
     assert(x.XGetGeometry(display, window, root, px, py, width, height, border, depth) ~= 0)
     local size = tonumber(width[0]) .. 'x' .. tonumber(height[0])
     if size ~= geometry then
@@ -244,12 +262,28 @@ local function update()
             deviceScaleFactor = 1, mobile = false, scale = 1 / native_scale})
         managed, geometry = true, size
     end
+    if bootstrapping and tonumber(width[0]) == x.XDisplayWidth(display, x.XDefaultScreen(display))
+        and tonumber(height[0]) == x.XDisplayHeight(display, x.XDefaultScreen(display)) then
+        -- The native fullscreen resize and compositor calibration must finish
+        -- before the first app document exists, not after its first paint.
+        current = start_url
+        print('Oasis first document: fullscreen viewport ready; opening app'); io.stdout:flush()
+        call('Page.navigate', {url = start_url})
+        bootstrapping = false
+    end
 end
 local ok, err = pcall(function()
     local result = call('Runtime.evaluate', {expression = 'window.devicePixelRatio', returnByValue = true})
     native_scale = assert(tonumber(result.result.value))
     assert(native_scale >= 1 and native_scale <= 4, 'Unsupported native display scale')
-    call('Page.enable'); update()
+    call('Page.enable')
+    if bootstrapping then
+        -- The native browser rejects about: URLs. Hide only the tiny public
+        -- bootstrap image while sizing; app content is not opened yet.
+        call('Runtime.evaluate', {expression =
+            'if (document.documentElement) { document.documentElement.style.visibility = "hidden"; document.documentElement.style.backgroundColor = "#fff"; }'})
+    end
+    update()
     local ready = assert(io.open(state .. '/chromium-ready', 'w')); ready:write('ready\n'); ready:close()
     print('Oasis Chromium display policy ready'); io.stdout:flush()
     while not exists(state .. '/stop') do
@@ -511,6 +545,7 @@ case "${1:-launch}" in
   --current) APP_NAME=Browser; START_URL= ;;
   *) log 'Unknown launch mode; no changes made.'; exit 1 ;;
 esac
+CHROMIUM_START_URL=
 MAX_SECONDS=${DISTILL_FULLSCREEN_SECONDS:-0}
 case "$MAX_SECONDS" in ''|*[!0-9]*) exit 1;; esac
 [ "$MAX_SECONDS" -eq 0 ] || { [ "$MAX_SECONDS" -ge 10 ] && [ "$MAX_SECONDS" -le 14400 ]; } || exit 1
@@ -565,7 +600,14 @@ if [ "${1:-}" != '--current' ]; then
   POWER_STATE=$(lipc-get-prop com.lab126.powerd state 2>/dev/null)
   [ "$POWER_STATE" = active ] || { log 'Device is not awake; launch cancelled.'; exit 1; }
   log "Home stable; requesting $APP_NAME in stock browser."
-  lipc-set-prop com.lab126.appmgrd start "app://com.lab126.browser/?view=$START_URL" || exit 1
+  LAUNCH_URL=$START_URL
+  if [ -x "$CHROMIUM" ]; then
+    # Show a blank document while the native window and compositor are sized.
+    # The on-device policy navigates only after fullscreen metrics are ready.
+    LAUNCH_URL=$CHROMIUM_BOOTSTRAP
+    CHROMIUM_START_URL=$START_URL
+  fi
+  lipc-set-prop com.lab126.appmgrd start "app://com.lab126.browser/?view=$LAUNCH_URL" || exit 1
 fi
 COUNT=0
 while [ "$COUNT" -lt 40 ]; do
@@ -596,7 +638,13 @@ case "$ORIGINAL" in
     done
     [ -f "$STATE/chromium-ready" ] || { log 'Chromium display policy unavailable; toolbar retained.'; exit 1; }
     ;;
-  *) install_viewport_policy || { log 'Native viewport policy unavailable; toolbar retained.'; exit 1; } ;;
+  *)
+    install_viewport_policy || { log 'Native viewport policy unavailable; toolbar retained.'; exit 1; }
+    # Firmware with an unused Chromium binary can still select Mesquite.
+    if [ -n "$CHROMIUM_START_URL" ]; then
+      lipc-set-prop com.lab126.appmgrd start "app://com.lab126.browser/?view=$START_URL" || exit 1
+    fi
+    ;;
 esac
 # Do not hide the escape controls until native input windows are confirmed.
 start_gestures &
