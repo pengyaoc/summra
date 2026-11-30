@@ -36,7 +36,7 @@ summra/
 ├── tests/       Mirrors the code: tests/shared, tests/plainly, tests/distill, tests/e2e (Playwright)
 ├── deploy/      gunicorn_config.py + deploy/plainly, deploy/distill, deploy/kindle (launchers)
 ├── docs/        shared/, plainly/, distill/ (each with PRD.md + ERD.md), superpowers/ (specs, plans), archive/
-├── skills/      Claude Code skills that feed Distill (distill-publish)
+├── skills/      Claude Code skills that feed Distill (book-summary, distill-publish)
 ├── data/        Local databases and source texts (databases and media are gitignored)
 ├── CLAUDE.md    Working rules for agents (TDD, docs, worktrees) with links to the runbooks
 └── WORK_LOG.md  Running log of work done

@@ -17,6 +17,17 @@
 - pytest: 1,448 passed, 8 failed. The same 8 Plainly tests (`test_two_level_toc`, `TestGetGutenbergCoverUrl`) fail on the unchanged base commit; they need local book data.
 - Docs: `deploy/distill/RUNBOOK.md` (new content flow, cloud-agent section with Muse's IAP / root / HTTP 411 gotchas), `deploy.local.env.example`, `docs/distill/ERD.md`, `docs/shared/ERD.md`, `README.md`, `deploy/README.md`, `distill/README.md`, `tests/README.md`, `CLAUDE.md`, `skills/distill-publish/` and `~/.claude/skills/book-summary/SKILL.md` (outside the repo).
 
+## 2026-11-30: Book-summary skill: move into the repo, every chapter illustrated, figure extractor
+
+- Status: merged to `main` (fast-forward). Still to do: the global `~/.claude/skills/book-summary` becomes a symlink to the main checkout (like `distill-publish`) once that checkout can pull; removing the old copy from the `~/.claude/skills` repo is deferred by the owner.
+- Problem: RUBRIC D6 said "every chapter gets an image", but Phase 5 made online image sourcing opt-in, so a default run scored D6 low and the skill told the agent to ignore it (SKILL.md contradicted itself in four places). Embedded figures were extracted and mapped to chapters by hand.
+- Decision (owner): every chapter always gets an image. The book's own figures come first; chapters without one are filled from Commons/Openverse (LOC/Met fallback) on every run. RUBRIC D6 and `score.py` already scored it that way, so only `SKILL.md` changed (Phase 5 rewritten; Phase 6 score note, final report and the cover note no longer mention opt-in or "D6 N/A").
+- Moved the skill to `skills/book-summary/` (commit `3569ce3`); `skills/*/.local/` gitignored (personal Kindle config).
+- New `skills/book-summary/scripts/extract_figures.py`: EPUB (spine order, chapter `start` = spine path plus optional `#anchor`) or PDF (`pages`, via `pdfimages`). Converts candidates to JPEG/PNG in `<out>/images/`, writes `figures.json` (candidates with alt and surrounding text, `need_online`, `skipped` with reasons) and `figures` counts into `chapter-map.json`. Skips cover, <10 KB or <100 px, used 3+ times, SVG, outside every chapter. Phase 2 now records `start`/`pages` in the chapter map.
+- Tests first: `tests/skills/test_book_summary_extract_figures.py` (5: EPUB mapping and conversion, skip reasons, missing `start`, bad anchor, PDF page ranges), red (script missing) before the code, now 5 passed. Real book: *Good to Great* EPUB gave 46 figures over 9 chapters + epilogue; it skipped the cover, the publisher logo, a "more info" badge used 34 times and a star icon.
+- Full pytest after rebasing onto `b626204` (worktree's own venv): 1,453 passed, 8 failed; the 8 (`test_two_level_toc`, `TestGetGutenbergCoverUrl`) fail the same way on main.
+- Docs: `docs/distill/ERD.md`, `docs/distill/PRD.md`, `README.md`, `distill/README.md`.
+
 ## 2026-11-14: Published *The Undercover Economist* (Tim Harford) to Distill
 
 - Status: live at `/distill/books/undercover-economist` (book 81), with audio.

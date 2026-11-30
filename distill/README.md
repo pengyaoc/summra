@@ -3,7 +3,7 @@
 Distill is a private reader for chapter-by-chapter summaries of books the owner reads. It is the second app on the Summra platform ([root README](../README.md)). It uses the same reader, saved place, progress sync, Kindle e-ink mode and chapter audio as Plainly, all from [`shared/`](../shared/README.md).
 
 - **Owner only.** Every page sits behind Google sign-in plus an email allow-list, and that includes images and static files. Production refuses to start unless `DISTILL_AUTH_MODE=required`.
-- **No LLM on the server.** Summaries are written on the owner's computer, by the `book-summary` Claude Code skill or `skills/distill-publish`, as a Distill book folder. The app only imports and serves them.
+- **No LLM on the server.** Summaries are written on the owner's computer, by `skills/book-summary` or `skills/distill-publish`, as a Distill book folder. The app only imports and serves them.
 - **Pages:** a library with the books in progress at the top, a book page with the table of contents, the reader, and a Kindle version of each.
 
 ## Layout

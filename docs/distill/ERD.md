@@ -280,6 +280,12 @@ Cover derivatives are encoded during import/backfill, before the write transacti
 
 Added `skills/distill-publish/` as a portable Claude/Codex workflow over the existing book-format/import/deploy modules. It documents full-catalog preflight, SQLite backups, separate content/progress stores, and web-grid/Kindle table behavior. No application architecture, database schema, or runtime behavior changes.
 
+### 2026-11-30 — Book-summary skill in the repo; figure extractor
+
+Moved the `book-summary` skill from `~/.claude/skills/` to `skills/book-summary/` (`SKILL.md`, `RUBRIC.md`, `scripts/`), like `distill-publish`; the global skill becomes a symlink to the main checkout. Its gitignored `.local/` config stays out of git (`skills/*/.local/`).
+
+Images: every chapter gets one (RUBRIC D6, scored by `scripts/score.py` over all chapters). Online sourcing for chapters the book doesn't illustrate is now part of every run, not opt-in. New `scripts/extract_figures.py` (Pillow; poppler `pdfimages` for PDFs) takes the EPUB/PDF and `chapter-map.json`, where each chapter has `start` (EPUB spine path plus optional `#anchor`) or `pages` (PDF `[first, last]`). It assigns each image occurrence to the last chapter start before it in spine order. It skips the cover (OPF `cover` meta or `cover-image` property), images under 10 KB or 100 px, images referenced 3+ times, SVGs and images outside every chapter. It writes JPEG (>256 colours, max 1200 px) or PNG (max 1400 px) to `<out>/images/fig-NN-k.*` and `figures.json` (per-chapter candidates with alt text and the text just before and after, `need_online`, `skipped`), and sets `figures` on each map chapter. Tests: `tests/skills/test_book_summary_extract_figures.py`. No app, schema or runtime change.
+
 ### 2026-11-04 — Home browser title
 
 The Distill web library template renders the document title as `Distill`. This presentation-only change has no architecture, data model, or storage impact.

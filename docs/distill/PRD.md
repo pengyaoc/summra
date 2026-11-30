@@ -2,6 +2,15 @@
 
 > Split out of `docs/PRD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## 2026-11-30 — Every summarized chapter has an image
+
+A book made by the book-summary skill shows at least one image in every
+chapter. The book's own figures, plates and photos come first, placed next to
+the text they illustrate and captioned from the original. A chapter the book
+doesn't illustrate gets an openly licensed image from Wikimedia Commons,
+Openverse, the Library of Congress or The Met, credited in its caption and in
+the book's sources. Until now, web images were added only on request.
+
 ## 2026-11-03 — Release synchronization
 
 The published NVIDIA entry, research-table behavior and Kindle rendering fixes
