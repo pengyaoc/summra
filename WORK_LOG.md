@@ -4,7 +4,7 @@
 
 ## 2026-11-30: Live DB is the source of truth for Distill book text; publish from any machine; local DB is staging
 
-- Status: done locally, not committed. Not run against the live VM. Needs `deploy_code` after merge, because the VM must have `db_patch snapshot` and `media_transfer pack`.
+- Status: committed (`52d705a`, pushed straight to `main`, no PR) and deployed with `deploy_code`. The VM went `d17e956` -> `52d705a`, which also brought the Kindle fixes `a8b5081` and `0431996`. distill.service restarted (401), summra.service restarted (200). `push_book --deploy`, `pull_db` and the audio-only `deploy_db` have not yet been run against the live DB.
 - Why: publishing was Mac-only. `push_book --deploy` imported into the Mac's `data/distill.db`, then `deploy_db` sent the differing rows. A cloud agent's VM (Muse, Dots) has no synced local DB, so its book ids clash. Muse published *Justice* (book 94, 2026-11-30) by importing into the live DB by hand.
 - **`push_book --deploy`** (new `distill/scripts/push_remote.py`) now imports straight into the live DB from any machine; no local DB is written. It validates locally, refuses a live slug unless `--replace`, and backs up the live DB (`media_transfer backup`). It uploads one SHA256-checked tarball and runs the VM's own `push_book --db <live>` as the service user, with the service's `DISTILL_MEDIA_DIR`. It always removes the staging copy, then checks integrity, the VM-assigned id and the 401. No restart.
 - **The local DB is staging** (owner, same day): for tests and previews, free to drift from live. A book pushed from a cloud agent is readable at once, and its audio catches up whenever the Mac runs `make_audio --deploy`.
