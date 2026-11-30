@@ -99,3 +99,6 @@ tests/e2e/package-lock.json
 # Distill deploy settings (real VM identifiers)
 deploy/distill/deploy.local.env
 data/distill-voice-refs/
+
+# Skill-local personal config (e.g. skills/book-summary/.local/config.md)
+skills/*/.local/
