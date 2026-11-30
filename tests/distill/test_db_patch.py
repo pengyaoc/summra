@@ -5,7 +5,9 @@ import sqlite3
 import pytest
 
 from distill.models import DistillDatabase
-from distill.scripts.db_patch import apply_patch, build_patch, integrity_problems, main as patch_main, row_hashes
+from distill.scripts.db_patch import (
+    apply_patch, build_audio_patch, build_patch, integrity_problems, main as patch_main, row_hashes,
+)
 
 
 @pytest.fixture
@@ -195,3 +197,75 @@ def test_two_modes_of_one_chapter_are_separate_rows(pair):
     assert count(patch) == 1
     apply_patch(live, patch)
     assert dump(live, 'chapter_audio') == dump(local.db_path, 'chapter_audio')
+
+
+def _add_audio(db, book_id):
+    chapter_id = db.get_chapters(book_id)[0]['id']
+    db.save_chapter_audio(chapter_id, b'aac', [], 1, 'c', 'say:system', 'say', None)
+    return chapter_id
+
+
+def audio_patch_for(local, live_path):
+    with sqlite3.connect(live_path) as live:
+        remote = row_hashes(live)
+    with sqlite3.connect(local.db_path) as source:
+        return build_audio_patch(source, remote)
+
+
+def test_audio_patch_sends_audio_for_chapters_identical_to_live(pair):
+    local, live, book_id = pair
+    _add_audio(local, book_id)
+    with sqlite3.connect(local.db_path) as conn:
+        conn.execute("UPDATE books SET title = 'Staging title' WHERE id = ?", (book_id,))
+
+    patch, skipped = audio_patch_for(local, live)
+
+    assert list(patch['upsert']) == ['chapter_audio'] and patch['delete'] == {} and skipped == []
+    apply_patch(live, json.loads(json.dumps(patch)))
+    assert dump(live, 'books')[0][2] != 'Staging title'
+    assert len(dump(live, 'chapter_audio')) == 1
+
+
+def test_audio_for_a_chapter_whose_text_differs_from_live_is_skipped(pair):
+    local, live, book_id = pair
+    chapter_id = _add_audio(local, book_id)
+    with sqlite3.connect(live) as conn:
+        conn.execute("UPDATE chapters SET blocks = '[]' WHERE id = ?", (chapter_id,))
+
+    patch, skipped = audio_patch_for(local, live)
+
+    assert count(patch) == 0 and len(skipped) == 1
+
+
+def test_audio_patch_never_deletes_live_audio(pair):
+    local, live, book_id = pair
+    chapter_id = _add_audio(local, book_id)
+    with sqlite3.connect(local.db_path) as source, sqlite3.connect(live) as target:
+        source.backup(target)  # live now has the audio
+    with sqlite3.connect(local.db_path) as conn:
+        conn.execute('DELETE FROM chapter_audio WHERE chapter_id = ?', (chapter_id,))
+
+    patch, _ = audio_patch_for(local, live)
+
+    assert patch['delete'] == {}
+
+
+def test_staging_book_with_a_live_id_is_skipped_not_refused(pair, sample_book, write_book):
+    local, live, book_id = pair
+    with sqlite3.connect(live) as conn:
+        conn.execute("UPDATE books SET slug = 'someone-else' WHERE id = ?", (book_id,))
+    _add_audio(local, book_id)  # chapter rows still match: only the slug says it is another book
+
+    patch, skipped = audio_patch_for(local, live)
+
+    assert count(patch) == 0 and len(skipped) == 1
+
+
+def test_snapshot_command_copies_the_database(pair, tmp_path):
+    local, _, _ = pair
+    out = tmp_path / 'snap.db'
+
+    patch_main(['snapshot', '--db', str(local.db_path), '--out', str(out)])
+
+    with sqlite3.connect(local.db_path) as a, sqlite3.connect(out) as b:
+        assert row_hashes(a) == row_hashes(b)

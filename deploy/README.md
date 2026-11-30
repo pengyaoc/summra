@@ -7,7 +7,7 @@ This folder is organised the same way:
 |---|---|
 | `gunicorn_config.py` | The one gunicorn config for every service. It reads `GUNICORN_BIND`, `GUNICORN_WORKERS`, `GUNICORN_THREADS`, `GUNICORN_PROC_NAME` and `GUNICORN_PIDFILE` from the environment |
 | [`plainly/`](plainly/) | Plainly's installer, systemd unit, Apache fragment, env template and production requirements (this page). The live-VM runbook is [`plainly/RUNBOOK.md`](plainly/RUNBOOK.md) |
-| [`distill/`](distill/) | Distill's systemd unit, Apache fragment and env/deploy templates. Deploy with `python -m distill.scripts.deploy_code` and `deploy_db`; the runbook is [`distill/RUNBOOK.md`](distill/RUNBOOK.md) |
+| [`distill/`](distill/) | Distill's systemd unit, Apache fragment and env/deploy templates. Deploy code with `python -m distill.scripts.deploy_code`, books with `push_book --deploy`, audio with `make_audio --deploy`; the runbook is [`distill/RUNBOOK.md`](distill/RUNBOOK.md) |
 | [`kindle/`](kindle/README.md) | Kindle Home-screen launchers for both apps |
 | `hardening_check_vm.sh`, `hardening_check_gcp.sh`, `HARDENING.md` | VM security posture checks (SSH, ports, GCP firewall) |
 | `archive/` | Superseded files: the dedicated-VM `DEPLOY.md` (e2-micro/e2-small) and the unused nginx configs |

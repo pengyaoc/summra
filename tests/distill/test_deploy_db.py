@@ -18,15 +18,27 @@ SETTINGS = {
 }
 
 
+def _with_audio(db):
+    """Audio on the first two chapters: what deploys ship."""
+    for chapter in db.get_chapters(db.list_books()[0]['id'])[:2]:
+        db.save_chapter_audio(chapter['id'], b'aac-' + str(chapter['id']).encode(), [], 1, 'c', 'say:system', 'say', None)
+    return db
+
+
 @pytest.fixture
 def db_path(tmp_path, sample_book, write_book):
     from distill.models import DistillDatabase
     db = DistillDatabase(tmp_path / 'distill.db')
     db.import_book(write_book(sample_book))
-    return db.db_path
+    return _with_audio(db).db_path
 
 
-EMPTY_LIVE = json.dumps({'tables': {}, 'slugs': {}})
+def live_text(db_path):
+    """The VM's row hashes when it holds the same books but none of the audio."""
+    with sqlite3.connect(db_path) as conn:
+        live = row_hashes(conn)
+    live['tables']['chapter_audio'] = {}
+    return json.dumps(live)
 
 
 class FakeRun:
@@ -43,6 +55,7 @@ class FakeRun:
         self.applied = False
         self.installed = []
         self.lose_media = False
+        self.live = json.dumps({'tables': {}, 'slugs': {}})  # the VM before the patch
 
     def __call__(self, argv, **kwargs):
         self.calls.append(argv)
@@ -74,7 +87,7 @@ class FakeRun:
             sha = self.patch_sha if 'distill.patch.json' in line else self.media_sha
             return subprocess.CompletedProcess(argv, 0, f'{sha}  upload', '')
         if 'db_patch hashes' in line:
-            return subprocess.CompletedProcess(argv, 0, EMPTY_LIVE, '')
+            return subprocess.CompletedProcess(argv, 0, self.live, '')
         if 'curl' in line:
             return subprocess.CompletedProcess(argv, 0, '401', '')
         return subprocess.CompletedProcess(argv, 0, '', '')
@@ -98,7 +111,9 @@ class FakeRun:
 
 
 def make_run(db_path, overrides=None):
-    return FakeRun(overrides)
+    run = FakeRun(overrides)
+    run.live = live_text(db_path)
+    return run
 
 
 def test_happy_path_sends_a_patch_without_touching_the_service(db_path):
@@ -142,16 +157,15 @@ def test_missing_live_db_is_refused(db_path):
     assert not run.has('db_patch apply')
 
 
-def test_conflicting_live_book_stops_before_any_upload(db_path):
-    with sqlite3.connect(db_path) as conn:
-        live = row_hashes(conn)
+def test_staging_book_that_means_another_live_book_sends_nothing(db_path):
+    live = json.loads(live_text(db_path))
     live['slugs'] = {book_id: 'someone-else' for book_id in live['slugs']}
     run = make_run(db_path, {'db_patch hashes': (0, json.dumps(live))})
 
-    with pytest.raises(DeployError, match='someone-else'):
-        deploy_db(db_path, SETTINGS, run=run)
+    summary = deploy_db(db_path, SETTINGS, run=run)
 
     assert not run.has('compute scp') and not run.has('db_patch apply')
+    assert summary['changed'] == 0 and summary['skipped'] == 2
 
 
 def test_sha_mismatch_aborts_before_apply(db_path):
@@ -220,35 +234,6 @@ def _write_config(tmp_path):
     return cfg
 
 
-def test_push_book_deploy_calls_deploy_after_import_and_prints_url(
-        sample_book, write_book, tmp_path, monkeypatch, capsys):
-    folder = write_book(sample_book)
-    db_path = tmp_path / 'distill.db'
-    cfg = _write_config(tmp_path)
-    seen = []
-    monkeypatch.setattr(push_book, 'deploy_db', lambda path, settings: seen.append((path, db_path.exists())))
-
-    assert push_book.main([str(folder), '--db', str(db_path), '--deploy', '--config', str(cfg)]) == 0
-
-    assert seen == [(db_path, True)]  # DB already imported when deploy runs
-    out = capsys.readouterr().out
-    assert out.index('Imported') < out.index('https://example.com/distill/books/my-book')
-
-
-def test_push_book_deploy_failure_returns_1(sample_book, write_book, tmp_path, monkeypatch, capsys):
-    folder = write_book(sample_book)
-    cfg = _write_config(tmp_path)
-
-    def boom(path, settings):
-        raise DeployError('kaboom')
-    monkeypatch.setattr(push_book, 'deploy_db', boom)
-
-    assert push_book.main([str(folder), '--db', str(tmp_path / 'd.db'), '--deploy', '--config', str(cfg)]) == 1
-    out = capsys.readouterr()
-    assert 'kaboom' in out.out + out.err
-    assert 'https://' not in out.out
-
-
 def test_push_book_deploy_with_dry_run_is_rejected(sample_book, write_book, tmp_path):
     folder = write_book(sample_book)
 
@@ -263,14 +248,19 @@ def file_media_db(tmp_path, sample_book, write_book):
     from distill.models import DistillDatabase
     db = DistillDatabase(tmp_path / 'distill.db')
     db.import_book(write_book(sample_book))
-    return db
+    return _with_audio(db)
+
+
+def audio_keys(db):
+    from distill.scripts.media_transfer import media_keys
+    return media_keys(db.db_path, tables=('chapter_audio',))
 
 
 def test_media_verified_and_installed_before_database_activation(file_media_db):
     db = file_media_db
     run = make_run(db.db_path)
     deploy_db(db.db_path, SETTINGS, run=run)
-    assert sorted(run.media_members) == [f'{key[:2]}/{key}' for key in db.media_keys()]
+    assert sorted(run.media_members) == [f'{key[:2]}/{key}' for key in audio_keys(db)]
     assert run.index('sha256sum') < run.index('media_transfer install') < run.index('db_patch apply')
     assert run.has('--media-dir /opt/x/data/distill-media')
     assert run.has('rm -f ~/distill-media.new.tar')
@@ -286,7 +276,7 @@ def test_bad_media_upload_never_stops_service(file_media_db, failure):
 
 def test_missing_local_media_aborts_without_remote_calls(file_media_db):
     db = file_media_db
-    db.media.path(db.media_keys()[0]).unlink()
+    db.media.path(audio_keys(db)[0]).unlink()
     run = make_run(db.db_path)
     with pytest.raises(DeployError, match='Media'):
         deploy_db(db.db_path, SETTINGS, run=run)
@@ -295,7 +285,7 @@ def test_missing_local_media_aborts_without_remote_calls(file_media_db):
 
 def test_deploy_uploads_only_missing(file_media_db):
     db = file_media_db
-    keys = db.media_keys()
+    keys = audio_keys(db)
     assert len(keys) >= 2
     run = make_run(db.db_path, {'media_transfer list': (0, keys[0] + '\n')})
     deploy_db(db.db_path, SETTINGS, run=run)
@@ -305,7 +295,7 @@ def test_deploy_uploads_only_missing(file_media_db):
 
 def test_deploy_skips_media_upload_when_vm_has_everything(file_media_db):
     db = file_media_db
-    run = make_run(db.db_path, {'media_transfer list': (0, '\n'.join(db.media_keys()) + '\n')})
+    run = make_run(db.db_path, {'media_transfer list': (0, '\n'.join(audio_keys(db)) + '\n')})
     deploy_db(db.db_path, SETTINGS, run=run)
     assert not run.has('distill-media.new.tar')
     assert run.has('db_patch apply')
@@ -318,6 +308,50 @@ def test_remote_media_list_failure_never_stops_service(file_media_db):
     assert not run.has('db_patch apply')
 
 
+def test_book_text_is_never_sent_only_audio(db_path):
+    run = make_run(db_path)  # the live text, before the staging copy drifts
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE books SET title = 'Stale local title'")
+
+    deploy_db(db_path, SETTINGS, run=run)
+
+    assert list(run.patch['upsert']) == ['chapter_audio'] and run.patch['delete'] == {}
+
+
+def test_audio_of_a_chapter_whose_staging_text_differs_is_skipped(db_path):
+    run = make_run(db_path)
+    with sqlite3.connect(db_path) as conn:
+        first = conn.execute('SELECT chapter_id FROM chapter_audio ORDER BY chapter_id').fetchone()[0]
+        conn.execute("UPDATE chapters SET title = 'Edited in staging' WHERE id = ?", (first,))
+
+    summary = deploy_db(db_path, SETTINGS, run=run)
+
+    shipped = [dict(zip(run.patch['upsert']['chapter_audio']['columns'], row))['chapter_id']
+               for row in run.patch['upsert']['chapter_audio']['rows']]
+    assert first not in shipped and len(shipped) == 1
+    assert summary['skipped'] == 1
+
+
+def test_audio_of_skipped_chapters_is_not_uploaded(file_media_db):
+    db = file_media_db
+    run = make_run(db.db_path)
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("UPDATE chapters SET title = 'Edited in staging'")
+
+    deploy_db(db.db_path, SETTINGS, run=run)
+
+    assert run.media_members == [] and not run.has('distill-media.new.tar')
+
+
+def test_images_are_not_uploaded(file_media_db):
+    run = make_run(file_media_db.db_path)
+
+    deploy_db(file_media_db.db_path, SETTINGS, run=run)
+
+    images = set(file_media_db.media_keys()) - set(audio_keys(file_media_db))
+    assert images and not images & {name.split('/')[-1] for name in run.media_members}
+
+
 def test_deploy_ships_opus_not_master(file_media_db):
     db = file_media_db
     chapter_id = db.get_chapters(db.list_books()[0]['id'])[0]['id']
@@ -327,7 +361,7 @@ def test_deploy_ships_opus_not_master(file_media_db):
     deploy_db(db.db_path, SETTINGS, run=run)
     assert f'{opus[:2]}/{opus}' in run.media_members
     assert f'{master[:2]}/{master}' not in run.media_members
-    assert run.audio() == [(opus, opus)]
+    assert (opus, opus) in run.audio() and (master, None) not in run.audio()
     assert db.get_chapter_audio_key(chapter_id) == master  # local master untouched
 
 
@@ -338,7 +372,7 @@ def test_deploy_ships_master_when_no_opus_yet(file_media_db):
     run = make_run(db.db_path)
     deploy_db(db.db_path, SETTINGS, run=run)
     assert f'{master[:2]}/{master}' in run.media_members
-    assert run.audio() == [(master, None)]
+    assert (master, None) in run.audio()
 
 
 def test_every_deploy_rereads_the_vm_after_applying(db_path):
@@ -368,7 +402,7 @@ def test_rerun_with_no_changes_still_verifies_the_vm(db_path):
 
 def test_vm_rows_that_still_differ_after_applying_fail_the_deploy(db_path):
     run = make_run(db_path)
-    run.after_patch = EMPTY_LIVE  # the patch "applied" but the rows are not there
+    run.after_patch = run.live  # the patch "applied" but the rows are not there
 
     with pytest.raises(DeployError, match=r'row\(s\) still differ'):
         deploy_db(db_path, SETTINGS, run=run)
@@ -391,13 +425,14 @@ def test_media_missing_on_the_vm_after_install_fails_the_deploy(file_media_db):
 
 def test_main_reports_what_was_verified(db_path, monkeypatch, capsys):
     from distill.scripts import deploy_db as module
-    monkeypatch.setattr(module, 'deploy_db', lambda *a, **k: {'changed': 3, 'rows': 40, 'media': 7})
+    monkeypatch.setattr(module, 'deploy_db', lambda *a, **k: {'changed': 3, 'rows': 40, 'media': 7, 'skipped': 2})
     monkeypatch.setattr(module, 'load_settings', lambda path: SETTINGS)
 
     assert module.main(['--db', str(db_path)]) == 0
 
     out = capsys.readouterr().out
     assert '3 row(s) changed' in out and '40 rows match' in out and '7 media files' in out
+    assert '2 audio row(s) not sent' in out
 
 
 def _old_audio_db():
@@ -440,3 +475,12 @@ def test_prune_failure_only_warns(file_media_db):
     run = make_run(file_media_db.db_path, {'media_transfer prune': (2, 'invalid choice: prune')})
     summary = deploy_db(file_media_db.db_path, SETTINGS, run=run)
     assert summary['prune'].startswith('skipped')
+
+
+def test_ssh_user_and_iap_settings_reach_every_vm_call(db_path):
+    run = FakeRun()
+    deploy_db(db_path, {**SETTINGS, 'DISTILL_VM_SSH_USER': 'deployer', 'DISTILL_VM_IAP': 'yes'}, run=run)
+    vm_calls = [c for c in run.calls if c[0] == 'gcloud']
+    assert vm_calls and all('--tunnel-through-iap' in c for c in vm_calls)
+    assert all(c[3] == 'deployer@vm-1' for c in vm_calls if c[2] == 'ssh')
+    assert all(c[4].startswith('deployer@vm-1:') for c in vm_calls if c[2] == 'scp')

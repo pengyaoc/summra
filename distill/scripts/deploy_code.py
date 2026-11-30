@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from distill.scripts.deploy_db import DEFAULT_CONFIG, REQUIRED_KEYS, DeployError, _gcloud_flags, load_settings
+from distill.scripts.deploy_db import DEFAULT_CONFIG, REQUIRED_KEYS, DeployError, _gcloud_flags, _vm_target, load_settings
 
 
 def _affects_plainly(changed: list) -> bool:
@@ -52,7 +52,7 @@ def deploy_code(settings: dict, run=subprocess.run) -> list:
     git = f'sudo -u {svc} git -C {repo}'
 
     def ssh(command: str, what: str) -> str:
-        result = run(['gcloud', 'compute', 'ssh', settings['DISTILL_VM_INSTANCE'], f'--command={command}',
+        result = run(['gcloud', 'compute', 'ssh', _vm_target(settings), f'--command={command}',
                       *_gcloud_flags(settings)], capture_output=True, text=True)
         if result.returncode != 0:
             raise DeployError(f'{what} failed: {(result.stderr or result.stdout or "").strip()}')

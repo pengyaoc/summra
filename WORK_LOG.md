@@ -2,6 +2,21 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-11-30: Live DB is the source of truth for Distill book text; publish from any machine; local DB is staging
+
+- Status: done locally, not committed. Not run against the live VM. Needs `deploy_code` after merge, because the VM must have `db_patch snapshot` and `media_transfer pack`.
+- Why: publishing was Mac-only. `push_book --deploy` imported into the Mac's `data/distill.db`, then `deploy_db` sent the differing rows. A cloud agent's VM (Muse, Dots) has no synced local DB, so its book ids clash. Muse published *Justice* (book 94, 2026-11-30) by importing into the live DB by hand.
+- **`push_book --deploy`** (new `distill/scripts/push_remote.py`) now imports straight into the live DB from any machine; no local DB is written. It validates locally, refuses a live slug unless `--replace`, and backs up the live DB (`media_transfer backup`). It uploads one SHA256-checked tarball and runs the VM's own `push_book --db <live>` as the service user, with the service's `DISTILL_MEDIA_DIR`. It always removes the staging copy, then checks integrity, the VM-assigned id and the 401. No restart.
+- **The local DB is staging** (owner, same day): for tests and previews, free to drift from live. A book pushed from a cloud agent is readable at once, and its audio catches up whenever the Mac runs `make_audio --deploy`.
+- **`pull_db [--book SLUG]`** (new): makes the local copy of live books exactly the live one, ids included. It uses `db_patch snapshot` on the VM, a SHA256-checked download and `build_patch` in reverse. Missing images come down via `media_transfer pack --keys` and the hash-checking `install_archive`. Live wins: a staging book holding a live book's id, its slug under another id, or one of its chapter/image ids is dropped and replaced in the same transaction, and reported. Other staging books are untouched.
+- **`deploy_db` sends audio only**, through `db_patch.build_audio_patch`: a chapter's audio goes only when that chapter (book, slug, ordinal, text) is identical live. Other rows are skipped and counted, never fatal, and their files are not uploaded. Live audio is never deleted. Book text never goes local → VM.
+- **`make_audio --deploy`** pulls first (`distill/audio_app.prepare`): `--book` pulls that book, and `--all` pulls every live book and records only live books (the catch-up run). Nothing is recorded if the pull fails.
+- Shared code: `db_patch.build_patch(..., tables, here, there)`, `media_keys/verify_media/media_archive(tables=...)`, `media_transfer.pack_keys`, and module-level `deploy_db._gcloud/_ssh/_upload/_vm_target`. New optional settings for all scripts: `DISTILL_VM_SSH_USER` (cloud VMs run as root, which the VM refuses) and `DISTILL_VM_IAP=1` (their egress allows only HTTPS).
+- Tests first, red before each change: `test_push_remote.py` (15), `test_pull_db.py` (12), plus `test_db_patch.py` (5), `test_file_media.py` (3), `test_make_audio.py` (5), and staging-drift, skipped-audio and ssh-user/IAP tests in `test_deploy_db.py` and `test_deploy_code.py`.
+- Existing tests changed because the behavior changed: `test_deploy_db.py`'s fake VM now already holds the book text, and its fixtures have audio. `test_conflicting_live_book_stops_before_any_upload` became `test_staging_book_that_means_another_live_book_sends_nothing` (staging drift is no longer fatal). Three old `push_book --deploy` (import-locally-then-push) tests were removed; their replacements are in `test_push_remote.py`. Two Opus tests now check membership, since the fixture has audio on two chapters.
+- pytest: 1,448 passed, 8 failed. The same 8 Plainly tests (`test_two_level_toc`, `TestGetGutenbergCoverUrl`) fail on the unchanged base commit; they need local book data.
+- Docs: `deploy/distill/RUNBOOK.md` (new content flow, cloud-agent section with Muse's IAP / root / HTTP 411 gotchas), `deploy.local.env.example`, `docs/distill/ERD.md`, `docs/shared/ERD.md`, `README.md`, `deploy/README.md`, `distill/README.md`, `tests/README.md`, `CLAUDE.md`, `skills/distill-publish/` and `~/.claude/skills/book-summary/SKILL.md` (outside the repo).
+
 ## 2026-11-14: Published *The Undercover Economist* (Tim Harford) to Distill
 
 - Status: live at `/distill/books/undercover-economist` (book 81), with audio.

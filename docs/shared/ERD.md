@@ -174,7 +174,7 @@ Supersedes the Player notes in the two Listen sections below. Design: `docs/supe
 
 **Backend (`shared/audio/`).** `store.py` (`AudioStoreMixin`, table `chapter_audio`, key `(chapter_id, mode)`, default mode `summary`), `routes.py` (`audio_blueprint(get_db, access_check)`), `engines.py`, `spoken.py`, `assemble.py`. An app supplies the hook `audio_spoken_units`. Plainly stores media under `data/plainly-media`. Recording is one shared command, `python -m shared.audio.make_audio --app {distill,plainly}`; each app describes itself in `<app>/audio_app.py` (database, reading modes, deploy). A book's `lang` picks the voice, English when it has none. Plainly's summaries are recorded by `plainly/scripts/audio/record_summaries.py` to `static/audio/book_<id>_<type>.m4a`, which `tts_utils.check_cached_audio` prefers over older Gemini files. Plainly no longer calls Gemini for speech: `/api/tts/generate` lives in `app_base.py` and, in dev as in production, only finds recordings. Shipping Plainly's recordings to the VM is not built yet.
 
-**Deploy order.** Run `deploy_code` before `deploy_db`, so the VM migrates `chapter_audio` to the two-column key before rows arrive.
+**Deploy order.** Run `deploy_code` before `deploy_db` (Distill's audio deploy), so the VM migrates `chapter_audio` to the two-column key before rows arrive.
 
 **Tests.** `tests/e2e/`: `reader_audio_stable`, `player_ui`, `player_reader`, `distill_in_place`, `plainly_player`, `distill_page_timing` (budget in `perf/distill_baseline.json`, measured through a local delay proxy because `page.route` disables the HTTP cache).
 

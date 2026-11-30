@@ -21,9 +21,10 @@ distill/
 ├── kindle_routes.py   Server-rendered Kindle pages
 ├── templates/, static/   static/shared → ../../shared/static (symlink)
 └── scripts/
-    ├── push_book.py   Validate a book folder and import it (--deploy also pushes it to the VM)
+    ├── push_book.py   Validate a book folder and import it (--deploy: into the live DB on the VM, via push_remote.py)
     ├── deploy_code.py Fast-forward the VM checkout and restart Distill
-    ├── deploy_db.py   Send only the changed rows and media to the VM, then verify
+    ├── pull_db.py     Copy the live book text and images into the local DB
+    ├── deploy_db.py   Send only the changed audio rows and files to the VM, then verify
     └── …              db_patch, media_transfer, migrate_media, convert_html_summaries (one-time)
 ```
 
@@ -38,12 +39,14 @@ Locally, auth is `off` and the server binds to loopback only.
 ## Add a book
 
 ```bash
-venv/bin/python -m distill.scripts.push_book <book-folder>             # import locally
+venv/bin/python -m distill.scripts.push_book <book-folder> --db $TMPDIR/d.db   # local preview only
 ```
 
 ```bash
-venv/bin/python -m distill.scripts.push_book <book-folder> --deploy    # import, then push to the VM
+venv/bin/python -m distill.scripts.push_book <book-folder> --deploy    # publish: import into the live DB
 ```
+
+The live DB is the source of truth for book text, so publishing works the same from any machine. `--replace` updates a book that is already live. `data/distill.db` is staging for tests and previews and may drift from live. `venv/bin/python -m distill.scripts.pull_db [--book SLUG]` makes its copy of live books match live (live wins on any clash). A book pushed from a cloud agent gets its audio when the Mac runs `make_audio --app distill --book <slug> --deploy`, or `--all --deploy` to catch up the whole live library.
 
 Book folders, `data/distill.db` and `data/distill_user.db` must never be committed: this repository is public. Never push `distill_user.db` to the VM either, since it holds reading progress.
 
@@ -67,14 +70,16 @@ cd tests/e2e && node distill.mjs      # desktop, mobile and Kindle passes agains
 
 ## Deploy
 
-Run code before content, so the VM's schema is migrated first:
+Run code before content, so the VM's schema and scripts are current:
 
 ```bash
 venv/bin/python -m distill.scripts.deploy_code
 ```
 
+Books publish with `push_book --deploy` (above). Audio deploys with `make_audio --deploy`, which pulls the live text, records, then runs `deploy_db` (audio rows and files only):
+
 ```bash
-venv/bin/python -m distill.scripts.deploy_db
+venv/bin/python -m distill.scripts.deploy_db    # send local audio; every run also checks the VM
 ```
 
 Settings come from `deploy/distill/deploy.local.env` (gitignored). The service, Apache and env templates are in [`deploy/distill/`](../deploy/distill/). The full runbook is [`deploy/distill/RUNBOOK.md`](../deploy/distill/RUNBOOK.md).

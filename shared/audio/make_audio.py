@@ -119,7 +119,8 @@ def main(argv: list) -> int:
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     parser.add_argument('--opus-only', action='store_true',
                         help='only convert older AAC-only chapters to Opus; render nothing')
-    parser.add_argument('--deploy', action='store_true', help='push the DB and new audio to the VM afterwards')
+    parser.add_argument('--deploy', action='store_true',
+                        help="pull the live text first, then push the new audio to the VM afterwards")
     args = parser.parse_args(argv)
     if args.deploy and args.dry_run:
         parser.error('--deploy cannot be combined with --dry-run')
@@ -130,8 +131,17 @@ def main(argv: list) -> int:
         return 2
     modes = (args.mode,) if args.mode else app.MODES
     db_path = args.db or app.DEFAULT_DB
+    live = None  # with --deploy, the books readers can see; the local DB may hold staging-only ones
+    if args.deploy and getattr(app, 'prepare', None):
+        try:
+            live = app.prepare(db_path, args.config, None if args.all else [args.book])
+        except Exception as error:
+            print(f'Pull from the live site failed, nothing recorded: {error}', file=sys.stderr)
+            return 1
     db = app.open_db(db_path)
     books = app.books(db) if args.all else [b for b in [db.get_book_by_slug(args.book)] if b]
+    if live is not None:
+        books = [book for book in books if book['slug'] in live]
     if not books:
         print(f'No such book: {args.book}', file=sys.stderr)
         return 1

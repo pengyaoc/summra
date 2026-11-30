@@ -64,23 +64,22 @@ Inspect `/books/<slug>` and its reader; production adds `/distill`. Confirm curr
 
 Read settings from gitignored `deploy/distill/deploy.local.env`; the shape is documented in `deploy/distill/deploy.local.env.example`. Do not print secrets, commit that file, or invent VM coordinates. The current owner's usual VM is `wordpress-2-vm`, repo `/opt/summra`; trust the current config over this historical hint.
 
-For consistent reads/backups use `sqlite3.Connection.backup()` rather than copying an open SQLite DB with `cp` (WAL can hold committed data). Query local and VM-live content databases read-only. A useful catalog inventory is:
+**The live DB is the source of truth for book text.** Publishing imports straight into it from any machine (the Mac or a cloud agent's VM); no local DB is involved, so there is no local/live catalog to reconcile first. For read-only inspection use `sqlite3.Connection.backup()` rather than `cp` on an open SQLite DB (WAL can hold committed data). A useful live inventory, read on the VM:
 
 ```sql
 SELECT id, slug, title, author, lang, sources, categories, content_checksum
 FROM books ORDER BY id;
 ```
 
-Compare deterministic JSON records, not database file hashes (SQLite layout may differ). Before importing into the master, the local/live inventories must agree or be explicitly reconciled. Preserve a pre-import inventory; after import, only the intended entry may change. Check referenced media and cover metadata as well when updating illustrations: `content_checksum` does not cover every metadata/media field. Re-importing a slug preserves the book ID and chapter IDs by ordinal, not by heading text; do not casually reorder an existing entry.
-
-After preflight and local backup:
+Preflight: check whether the slug is already live. A new entry needs no flag. Updating a live entry needs `--replace`, and only when the request is to update that entry. Re-importing a slug keeps the book ID and chapter IDs by ordinal, not by heading text; do not casually reorder an existing entry.
 
 ```bash
-venv/bin/python -m distill.scripts.push_book /path/to/staged-entry --deploy
+venv/bin/python -m distill.scripts.push_book /path/to/staged-entry --deploy             # new entry
+venv/bin/python -m distill.scripts.push_book /path/to/staged-entry --deploy --replace   # update a live entry
 ```
 
-This validates, imports into local `data/distill.db`, then uses `distill/scripts/deploy_db.py` to snapshot content, install verified media, back up live databases, and send only the rows that differ from the live site, applied in one transaction with Distill still running. Account/progress databases are backed up, not changed. Books that exist only on the live site are left alone, and a book whose id or slug means something different on each side stops the deploy. There is no automatic concurrency lock or catalog-divergence guard in this command; perform the preflight yourself.
+This validates locally and backs up the live databases (`media_transfer backup`). It uploads the folder as one SHA256-checked tarball and imports it on the VM, as the service user, with the VM's own `push_book`, into the live DB with Distill still running. Then it checks integrity, that the slug is live under the id the VM assigned, and that the app still returns 401, and it prints the URL. Only this entry changes. Account/progress databases are backed up, not changed. A slug that is already live without `--replace` stops it before anything changes. Nothing locks the live DB, so avoid two publishers at once.
 
-If import succeeded but deployment failed, local is now ahead. Inspect live state, backup status and service health; do not interpret that expected local difference as permission to discard remote changes. Fix the concrete failure and redeploy the verified content snapshot using the existing `deploy_db` command when appropriate. Stop on unresolved catalog conflicts or missing deployment access and report the actionable blocker.
+If it fails, read which step failed (the message names it) before retrying; the live DB backup is `backups/distill-latest.tar.gz` beside it on the VM. Fix the concrete failure. Stop on missing deployment access and report the actionable blocker. From a cloud agent's VM, `deploy/distill/RUNBOOK.md` ("From a cloud agent's VM") lists the gcloud login, `DISTILL_VM_SSH_USER` / `DISTILL_VM_IAP` settings and known gotchas.
 
 Expected final link: `https://pengyaochen.com/distill/books/<slug>`. Validate it with the authenticated reader; a sign-in redirect alone does not prove the entry exists. Use the existing reader manifest/segment requests observed in browser or route tests rather than inventing endpoint paths. No separate EPUB export is needed for Distill's Kindle browser mode.

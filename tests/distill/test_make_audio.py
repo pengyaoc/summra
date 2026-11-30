@@ -120,3 +120,60 @@ def test_opus_only_encodes_missing_copies_without_rendering(env):
     assert rendered == [] and checks == []
     assert db.missing_deploy_audio() == []
     assert db.media.get(db.book_audio(first)[0]['deploy_key']) == b'opus-old-aac'
+
+
+def test_deploy_pulls_live_text_before_recording_then_deploys(env, monkeypatch):
+    from distill import audio_app
+    db, db_path, _, _, rendered, _ = env
+    events = []
+    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: events.append(('pull', len(rendered))))
+    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: events.append(('deploy', len(rendered))))
+
+    assert run(db_path, '--book', 'my-book', '--deploy') == 0
+
+    assert events[0] == ('pull', 0) and events[-1][0] == 'deploy' and events[-1][1] > 0
+
+
+def test_failed_pull_records_nothing(env, monkeypatch):
+    from distill import audio_app
+    from distill.scripts.deploy_db import DeployError
+    db, db_path, _, _, rendered, _ = env
+
+    def boom(path, cfg, slugs):
+        raise DeployError('vm unreachable')
+    monkeypatch.setattr(audio_app, 'prepare', boom)
+    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: pytest.fail('deployed after a failed pull'))
+
+    assert run(db_path, '--book', 'my-book', '--deploy') == 1
+    assert rendered == []
+
+
+def test_without_deploy_there_is_no_pull(env, monkeypatch):
+    from distill import audio_app
+    db, db_path, _, _, _, _ = env
+    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: pytest.fail('pulled without --deploy'))
+
+    assert run(db_path, '--book', 'my-book') == 0
+
+
+def test_book_deploy_pulls_only_that_book(env, monkeypatch):
+    from distill import audio_app
+    db, db_path, _, _, _, _ = env
+    seen = []
+    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: seen.append(slugs) or slugs)
+    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: None)
+
+    assert run(db_path, '--book', 'my-book', '--deploy') == 0
+    assert seen == [['my-book']]
+
+
+def test_catch_up_records_only_live_books(env, monkeypatch):
+    from distill import audio_app
+    db, db_path, first, second, rendered, _ = env
+    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: ['my-book'])  # other-book is staging only
+    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: None)
+
+    assert run(db_path, '--all', '--deploy') == 0
+
+    live_chapters = {c['id'] for c in db.get_chapters(first)}
+    assert rendered and set(rendered) <= live_chapters

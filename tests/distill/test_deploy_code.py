@@ -160,3 +160,10 @@ def test_without_plainly_settings_the_operator_is_told_to_restart_it():
     notes = deploy_code(SETTINGS, run=run)
     assert not run.has('restart plainly.service')
     assert any('restart it separately' in n for n in notes)
+
+
+def test_ssh_user_and_iap_settings_reach_every_vm_call():
+    run = FakeRun()
+    deploy_code({**SETTINGS, 'DISTILL_VM_SSH_USER': 'deployer', 'DISTILL_VM_IAP': 'true'}, run=run)
+    vm_calls = [c for c in run.calls if c[0] == 'gcloud']
+    assert vm_calls and all(c[3] == 'deployer@vm-1' and '--tunnel-through-iap' in c for c in vm_calls)

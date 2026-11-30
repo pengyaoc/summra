@@ -1,9 +1,12 @@
-"""Send the local Distill content changes to the production VM, row by row.
+"""Send the Mac's chapter audio to the production VM, row by row.
 
 Usage: python -m distill.scripts.deploy_db [--db PATH] [--config PATH]
 
-Only rows that differ and media the VM lacks are sent; the site keeps running, and
-books that exist only on the VM are left alone. Account/progress databases are backed
+The live DB is the source of truth for book text (`push_book --deploy` writes it,
+`pull_db` copies it down); the local DB is staging and may drift. So only audio is
+sent: a chapter's `chapter_audio` rows go only when that chapter (book, slug, ordinal,
+text) is identical live, the rest are skipped and counted, and live audio is never
+deleted. The audio files the VM lacks go with them. The site keeps running. Account/progress databases are backed
 up but never changed. The one latest metadata archive is atomically refreshed, and
 media referenced by neither the live DB nor that archive is then deleted.
 
@@ -22,7 +25,7 @@ from pathlib import Path
 
 from shared.audio.store import create_audio_tables
 from distill import config
-from distill.scripts.db_patch import build_patch, patch_size, row_hashes
+from distill.scripts.db_patch import build_audio_patch, patch_size
 from distill.scripts.media_transfer import media_archive, media_keys, verify_media
 
 DEFAULT_CONFIG = config.BASE_DIR / 'deploy' / 'distill' / 'deploy.local.env'
@@ -30,6 +33,7 @@ REQUIRED_KEYS = (
     'DISTILL_VM_INSTANCE', 'DISTILL_VM_ZONE', 'DISTILL_VM_PROJECT', 'DISTILL_VM_ACCOUNT',
     'DISTILL_VM_SERVICE_USER', 'DISTILL_VM_REMOTE_DB', 'DISTILL_VM_UNIT', 'DISTILL_VM_PORT',
 )
+SHIPPED_TABLES = ('chapter_audio',)
 REMOTE_PATCH = 'distill.patch.json'  # relative to the ssh user's home: the VM's /tmp is small
 REMOTE_MEDIA_UPLOAD = 'distill-media.new.tar'
 
@@ -52,8 +56,37 @@ def load_settings(path: Path) -> dict:
 
 
 def _gcloud_flags(settings: dict) -> list:
-    return [f'--zone={settings["DISTILL_VM_ZONE"]}', f'--project={settings["DISTILL_VM_PROJECT"]}',
-            f'--account={settings["DISTILL_VM_ACCOUNT"]}']
+    flags = [f'--zone={settings["DISTILL_VM_ZONE"]}', f'--project={settings["DISTILL_VM_PROJECT"]}',
+             f'--account={settings["DISTILL_VM_ACCOUNT"]}']
+    if settings.get('DISTILL_VM_IAP', '').lower() in ('1', 'true', 'yes'):
+        flags.append('--tunnel-through-iap')  # cloud agents' VMs can only reach Google over HTTPS
+    return flags
+
+
+def _vm_target(settings: dict) -> str:
+    """The VM as gcloud ssh/scp address it: user@instance when a login user is set (gcloud defaults to the local one)."""
+    user = settings.get('DISTILL_VM_SSH_USER')
+    return f'{user}@{settings["DISTILL_VM_INSTANCE"]}' if user else settings['DISTILL_VM_INSTANCE']
+
+
+def _gcloud(settings: dict, run, verb: str, *args: str, what: str) -> str:
+    result = run(['gcloud', 'compute', verb, *args, *_gcloud_flags(settings)], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise DeployError(f'{what} failed: {(result.stderr or result.stdout or "").strip()}')
+    return result.stdout or ''
+
+
+def _ssh(settings: dict, run, command: str, what: str) -> str:
+    return _gcloud(settings, run, 'ssh', _vm_target(settings), f'--command={command}', what=what)
+
+
+def _upload(settings: dict, run, local: Path, remote: str, what: str) -> None:
+    """Copy a file to the ssh user's home, private, and check its SHA256 there."""
+    digest = hashlib.sha256(local.read_bytes()).hexdigest()
+    _gcloud(settings, run, 'scp', str(local), f'{_vm_target(settings)}:{remote}', what=what)
+    _ssh(settings, run, f'chmod 600 ~/{remote}', f'{what} permissions')
+    if _ssh(settings, run, f'sha256sum ~/{remote}', f'{what} hash').split()[:1] != [digest]:
+        raise DeployError(f'{what}: SHA256 mismatch after upload; live site unchanged')
 
 
 def _remote_media(settings: dict):
@@ -69,7 +102,7 @@ def _remote_media(settings: dict):
 def _remote_media_keys(settings: dict, run) -> frozenset:
     """Media keys the VM already holds, so a push uploads only new objects."""
     helper, remote_media = _remote_media(settings)
-    result = run(['gcloud', 'compute', 'ssh', settings['DISTILL_VM_INSTANCE'],
+    result = run(['gcloud', 'compute', 'ssh', _vm_target(settings),
                   f'--command={helper} list --media-dir {shlex.quote(remote_media)}', *_gcloud_flags(settings)],
                  capture_output=True, text=True)
     if result.returncode != 0:
@@ -77,48 +110,43 @@ def _remote_media_keys(settings: dict, run) -> frozenset:
     return frozenset(line.strip() for line in (result.stdout or '').splitlines() if line.strip())
 
 
-def _deploy_db(db_path: Path, settings: dict, run, archive) -> dict:
-    instance = settings['DISTILL_VM_INSTANCE']
+def _deploy_db(db_path: Path, settings: dict, run, media_dir: Path) -> dict:
+    instance = _vm_target(settings)
     svc = settings['DISTILL_VM_SERVICE_USER']
     remote_db = settings['DISTILL_VM_REMOTE_DB']
     port = settings['DISTILL_VM_PORT']
     gcloud_flags = _gcloud_flags(settings)
 
-    def gcloud(verb: str, *args: str, what: str) -> str:
-        result = run(['gcloud', 'compute', verb, *args, *gcloud_flags], capture_output=True, text=True)
-        if result.returncode != 0:
-            raise DeployError(f'{what} failed: {(result.stderr or result.stdout or "").strip()}')
-        return result.stdout or ''
-
     def ssh(command: str, what: str) -> str:
-        return gcloud('ssh', instance, f'--command={command}', what=what)
+        return _ssh(settings, run, command, what)
 
     def upload(local: Path, remote: str, what: str) -> None:
-        digest = hashlib.sha256(local.read_bytes()).hexdigest()
-        gcloud('scp', str(local), f'{instance}:{remote}', what=what)
-        ssh(f'chmod 600 ~/{remote}', f'{what} permissions')
-        if ssh(f'sha256sum ~/{remote}', f'{what} hash').split()[:1] != [digest]:
-            raise DeployError(f'{what}: SHA256 mismatch after upload; live site unchanged')
+        _upload(settings, run, local, remote, what)
 
     exists = run(['gcloud', 'compute', 'ssh', instance, f'--command=test -f {shlex.quote(remote_db)}', *gcloud_flags],
                  capture_output=True, text=True)
     if exists.returncode != 0:
         raise DeployError(f'no live database at {remote_db}: nothing to apply changes to')
 
-    # What differs, before anything is uploaded: a conflict stops the deploy here.
+    # What to send, before anything is uploaded. The local DB is staging: audio of a
+    # chapter that differs from live is skipped and dropped from this throwaway snapshot.
     helper, remote_media = _remote_media(settings)
     repo_root = Path(settings.get('DISTILL_VM_REPO_ROOT') or Path(remote_db).parent.parent)
     patcher = (f'sudo -u {shlex.quote(svc)} env PYTHONPATH={shlex.quote(str(repo_root))} '
                f'{shlex.quote(str(repo_root / "venv/bin/python"))} -m distill.scripts.db_patch')
     live = json.loads(ssh(f'{patcher} hashes --db {shlex.quote(remote_db)}', 'reading live rows'))
     with closing(sqlite3.connect(db_path)) as snapshot:
-        patch = build_patch(snapshot, live)
+        patch, skipped = build_audio_patch(snapshot, live)
+        with snapshot:
+            snapshot.executemany('DELETE FROM chapter_audio WHERE chapter_id = ? AND mode = ?', skipped)
 
     # Install verified immutable media before activating any references to it.
-    if archive is not None:
-        upload(archive, REMOTE_MEDIA_UPLOAD, 'media upload')
-        ssh(f'{helper} install ~/{REMOTE_MEDIA_UPLOAD} --media-dir {shlex.quote(remote_media)} '
-            f'--owner {shlex.quote(svc)}', 'verified media installation')
+    with media_archive(db_path, media_dir=media_dir, exclude=_remote_media_keys(settings, run),
+                       tables=SHIPPED_TABLES) as archive:
+        if archive is not None:
+            upload(archive, REMOTE_MEDIA_UPLOAD, 'media upload')
+            ssh(f'{helper} install ~/{REMOTE_MEDIA_UPLOAD} --media-dir {shlex.quote(remote_media)} '
+                f'--owner {shlex.quote(svc)}', 'verified media installation')
 
     if patch_size(patch):
         # One consistent archive includes existing content/accounts/pairing DBs.
@@ -135,11 +163,11 @@ def _deploy_db(db_path: Path, settings: dict, run, archive) -> dict:
     ssh(f'{patcher} check --db {shlex.quote(remote_db)}', 'integrity check of the live database')
     after = json.loads(ssh(f'{patcher} hashes --db {shlex.quote(remote_db)}', 're-reading live rows'))
     with closing(sqlite3.connect(db_path)) as snapshot:
-        differing = patch_size(build_patch(snapshot, after))
-        rows = sum(len(table) for table in row_hashes(snapshot)['tables'].values())
+        differing = patch_size(build_audio_patch(snapshot, after)[0])
+        rows = snapshot.execute('SELECT COUNT(*) FROM chapter_audio').fetchone()[0]
     if differing:
         raise DeployError(f'{differing} row(s) still differ on the VM after the deploy')
-    wanted = media_keys(db_path)
+    wanted = media_keys(db_path, tables=SHIPPED_TABLES)
     absent = set(wanted) - _remote_media_keys(settings, run)
     if absent:
         raise DeployError(f'{len(absent)} media file(s) missing on the VM after the deploy')
@@ -149,7 +177,7 @@ def _deploy_db(db_path: Path, settings: dict, run, archive) -> dict:
     if code != '401':
         raise DeployError(f'expected HTTP 401 from the app (up, auth required), got {code!r}')
 
-    if archive is not None:
+    if archive is not None:  # the local file is gone with the `with`; this is the VM's copy
         ssh(f'rm -f ~/{REMOTE_MEDIA_UPLOAD}', 'temporary media upload cleanup')
 
     # Content is live and verified: drop media neither the live DB nor its one backup uses.
@@ -159,7 +187,8 @@ def _deploy_db(db_path: Path, settings: dict, run, archive) -> dict:
                   *gcloud_flags], capture_output=True, text=True)
     prune_note = ((pruned.stdout or '').strip() if pruned.returncode == 0
                   else f'skipped ({(pruned.stderr or pruned.stdout or "").strip()[:200]})')
-    return {'changed': patch_size(patch), 'rows': rows, 'media': len(wanted), 'prune': prune_note}
+    return {'changed': patch_size(patch), 'rows': rows, 'media': len(wanted), 'prune': prune_note,
+            'skipped': len(skipped)}
 
 
 def _ship_deploy_audio(snapshot) -> None:
@@ -190,16 +219,14 @@ def deploy_db(db_path: Path, settings: dict, run=subprocess.run) -> dict:
                     if target.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
                         raise ValueError('Content snapshot integrity check failed')
             media_dir = config.media_dir_for(db_path)
-            verify_media(snapshot, media_dir)  # before any remote call
-            present = _remote_media_keys(settings, run)
-            with media_archive(snapshot, media_dir=media_dir, exclude=present) as archive:
-                return _deploy_db(snapshot, settings, run, archive)
+            verify_media(snapshot, media_dir, tables=SHIPPED_TABLES)  # before any remote call
+            return _deploy_db(snapshot, settings, run, media_dir)
     except (ValueError, OSError, sqlite3.Error) as error:
         raise DeployError(f'Media preparation/deployment failed: {error}') from error
 
 
 def main(argv: list) -> int:
-    parser = argparse.ArgumentParser(description='Send local Distill content changes to the VM.')
+    parser = argparse.ArgumentParser(description="Send the Mac's chapter audio to the VM.")
     parser.add_argument('--db', type=Path, default=config.DATABASE_PATH)
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args(argv)
@@ -208,8 +235,11 @@ def main(argv: list) -> int:
     except DeployError as e:
         print(f'Deploy failed: {e}', file=sys.stderr)
         return 1
-    print(f'Deployed distill.db: {summary["changed"]} row(s) changed')
+    print(f'Deployed audio: {summary["changed"]} row(s) changed')
     print(f'Verified on the VM: integrity ok, {summary["rows"]} rows match, {summary["media"]} media files present')
+    if summary.get('skipped'):
+        print(f'{summary["skipped"]} audio row(s) not sent: their chapters differ from live '
+              '(make_audio --deploy pulls the live text and re-records them)')
     if summary.get('prune'):
         print(f'Unused media: {summary["prune"]}')
     return 0

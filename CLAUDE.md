@@ -203,5 +203,5 @@ Full workflow, known-bad book classes and the tests that cover them: [`docs/plai
 
 - Concrete identifiers live in the gitignored `.prod-metadata.local.md`. Never commit them.
 - Plainly: [`deploy/plainly/RUNBOOK.md`](deploy/plainly/RUNBOOK.md) covers the VM shape, pull, the restart matrix, verification and the database copy.
-- Distill: [`deploy/distill/RUNBOOK.md`](deploy/distill/RUNBOOK.md). Code goes through `distill.scripts.deploy_code`, content through `deploy_db` / `push_book --deploy`. Run code before content.
+- Distill: [`deploy/distill/RUNBOOK.md`](deploy/distill/RUNBOOK.md). Code goes through `distill.scripts.deploy_code`. Books go through `push_book --deploy`, which imports into the live DB (the source of truth for book text) from any machine. Audio goes through `make_audio --deploy` (pulls live text, sends only audio). Run code before content.
 - Use the repo scripts. No hand-built SSH or one-off Python where a script exists.

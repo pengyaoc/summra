@@ -78,7 +78,7 @@ The e2e harness in `tests/e2e/` drives headless Chromium against a running serve
 Both apps run on one VM, each as its own gunicorn service behind Apache, under `/plainly` and `/distill`. Apache handles TLS and Google sign-in; Distill requires it, Plainly makes it optional.
 
 - Overview and Plainly: [`deploy/README.md`](deploy/README.md) and [`deploy/plainly/`](deploy/plainly/), plus [`deploy/plainly/RUNBOOK.md`](deploy/plainly/RUNBOOK.md).
-- Distill: [`deploy/distill/`](deploy/distill/). Use `python -m distill.scripts.deploy_code` for code and `python -m distill.scripts.deploy_db` for content.
+- Distill: [`deploy/distill/`](deploy/distill/). Use `python -m distill.scripts.deploy_code` for code, `python -m distill.scripts.push_book <folder> --deploy` for a book (straight into the live DB) and `make_audio --deploy` for audio.
 - Kindle launchers: [`deploy/kindle/README.md`](deploy/kindle/README.md).
 
 Generated audio and images are deployment data and are kept out of Git, including history. See [generated media](deploy/README.md#generated-media-and-history-rewrite) before provisioning a fresh clone.

@@ -267,3 +267,38 @@ def test_prune_refuses_an_unreadable_backup(tmp_path, sample_book, write_book):
     with pytest.raises(Exception):
         prune_media(db.db_path)
     assert db.media.path(orphan).exists()
+
+
+def test_media_keys_can_be_limited_to_audio(tmp_path, sample_book, write_book):
+    from distill.scripts.media_transfer import media_keys
+    db = DistillDatabase(tmp_path / 'distill.db')
+    book_id = db.import_book(write_book(sample_book))
+    audio = db.save_chapter_audio(db.get_chapters(book_id)[0]['id'], b'aac', [], 1, 'c', 'say:system', 'say', None)
+
+    assert media_keys(db.db_path, tables=('chapter_audio',)) == [audio]
+    assert audio not in media_keys(db.db_path, tables=('images', 'cover_thumbnails'))
+
+
+def test_pack_command_archives_only_the_listed_keys(tmp_path, sample_book, write_book):
+    from distill.scripts.media_transfer import main as transfer_main
+    db = DistillDatabase(tmp_path / 'distill.db')
+    db.import_book(write_book(sample_book))
+    wanted = db.media_keys()[:1]
+    keys_file = tmp_path / 'keys.txt'
+    keys_file.write_text('\n'.join(wanted) + '\n')
+    out = tmp_path / 'pack.tar'
+
+    transfer_main(['pack', '--media-dir', str(db.media.root), '--keys', str(keys_file), '--out', str(out)])
+
+    with tarfile.open(out) as tar:
+        assert tar.getnames() == [f'{k[:2]}/{k}' for k in wanted]
+    assert install_archive(out, tmp_path / 'received') == 1
+
+
+def test_pack_command_refuses_a_key_it_does_not_hold(tmp_path):
+    from distill.scripts.media_transfer import main as transfer_main
+    keys_file = tmp_path / 'keys.txt'
+    keys_file.write_text(hashlib.sha256(b'absent').hexdigest() + '\n')
+
+    with pytest.raises((FileNotFoundError, ValueError)):
+        transfer_main(['pack', '--media-dir', str(tmp_path / 'm'), '--keys', str(keys_file), '--out', str(tmp_path / 'p.tar')])

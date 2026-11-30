@@ -16,10 +16,13 @@ from distill import config
 from distill.media import MediaStore
 
 
-def media_keys(db_path):
+MEDIA_TABLES = ('images', 'cover_thumbnails', 'chapter_audio')
+
+
+def media_keys(db_path, tables=MEDIA_TABLES):
     with closing(sqlite3.connect(f'file:{Path(db_path)}?mode=ro', uri=True)) as db:
         keys = set()
-        for table in ('images', 'cover_thumbnails', 'chapter_audio'):
+        for table in tables:
             columns = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
             if not columns:
                 continue
@@ -31,30 +34,36 @@ def media_keys(db_path):
         return sorted(keys)
 
 
-def verify_media(db_path, media_dir=None):
+def verify_media(db_path, media_dir=None, tables=MEDIA_TABLES):
     """Check every object the DB references exists locally with the right hash."""
     store = MediaStore(media_dir if media_dir is not None else config.media_dir_for(db_path))
-    keys = media_keys(db_path)
+    keys = media_keys(db_path, tables)
     for key in keys:
         store.verify(key)
     return store, keys
 
 
 @contextmanager
-def media_archive(db_path, media_dir=None, exclude=frozenset()):
+def media_archive(db_path, media_dir=None, exclude=frozenset(), tables=MEDIA_TABLES):
     """Verify every referenced object, then tar only those not in `exclude`."""
-    store, keys = verify_media(db_path, media_dir)
+    store, keys = verify_media(db_path, media_dir, tables)
     keys = [key for key in keys if key not in exclude]
     if not keys:
         yield None
         return
     with tempfile.TemporaryDirectory(prefix='distill-media-upload-') as temporary:
         archive = Path(temporary) / 'media.tar'
-        with tarfile.open(archive, 'w') as tar:
-            for key in keys:
-                tar.add(store.path(key), arcname=f'{key[:2]}/{key}', recursive=False)
-        archive.chmod(0o600)
+        pack_keys(store, keys, archive)
         yield archive
+
+
+def pack_keys(store, keys, archive):
+    """Tar the named objects in the layout install_archive expects; a missing object raises."""
+    with tarfile.open(archive, 'w') as tar:
+        for key in keys:
+            store.verify(key)
+            tar.add(store.path(key), arcname=f'{key[:2]}/{key}', recursive=False)
+    Path(archive).chmod(0o600)
 
 
 def _owner(path, owner):
@@ -191,6 +200,10 @@ def main(argv=None):
     backup = commands.add_parser('backup')
     backup.add_argument('--db', type=Path, required=True)
     backup.add_argument('--owner')
+    pack = commands.add_parser('pack', help='tar the objects named in a file, one key per line (pull_db)')
+    pack.add_argument('--media-dir', type=Path, required=True)
+    pack.add_argument('--keys', type=Path, required=True)
+    pack.add_argument('--out', type=Path, required=True)
     prune = commands.add_parser('prune', help='delete media referenced by neither the live DB nor its backup')
     prune.add_argument('--db', type=Path, required=True)
     prune.add_argument('--media-dir', type=Path)
@@ -198,6 +211,10 @@ def main(argv=None):
     if args.command == 'list':
         for key in list_keys(args.media_dir):
             print(key)
+    elif args.command == 'pack':
+        keys = [line.strip() for line in args.keys.read_text().splitlines() if line.strip()]
+        pack_keys(MediaStore(args.media_dir), keys, args.out)
+        print('Packed media objects:', len(keys))
     elif args.command == 'prune':
         removed, freed = prune_media(args.db, args.media_dir)
         print(f'Pruned unused media objects: {removed} ({freed / 2**20:.1f} MB)')
