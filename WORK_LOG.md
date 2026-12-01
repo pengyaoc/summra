@@ -12,7 +12,7 @@
 
 ## 2026-11-30: Oasis: clean exit when the browser closes
 
-- Status: installed on the Oasis (SHA256 matches the repo; previous copy `session.sh.before-cleanclose-20261130`) and committed in `66759ed`; confirmation on the owner's next browser close pending.
+- Status: installed on the Oasis (SHA256 matches the repo; previous copy `session.sh.before-cleanclose-20261130`) and committed in `66759ed`. Confirmed on the Oasis: the owner closed a Plainly session (started 06:17:54Z with the new code) and `session.log` shows `Browser closed; display policy stopped`, then the toolbar restore, with no traceback and no PANIC. The previous close (a session started before the install) still logged the old traceback.
 - Every browser close logged a display-policy traceback (`stdin:166: stdin:67: closed`) and, from the gesture helper, `PANIC: unprotected error in call to Lua API (bad callback)`. Cleanup still restored the toolbar.
 - Cause (gesture helper): the 20ms loop is JIT-compiled; once the browser window is gone, the first X error invokes the Lua error-handler callback from compiled code, which LuaJIT cannot do. Reproduced on the Oasis with a standalone script: a compiled `XGetWindowProperty` loop switched to a dead window gives the same PANIC; with `jit.off()` all 501 errors are handled.
 - Fix: `jit.off()` in the gesture helper; the display policy treats a closed DevTools connection as the browser closing (one log line). Guard test `test_closing_the_browser_ends_the_oasis_helpers_cleanly` (red, then green); 40 shared Kindle tests pass; both Lua chunks compile with the Oasis's LuaJIT.
