@@ -5,14 +5,14 @@
 
 ## 2026-11-30: Kindle contents page at the home screen's size (both apps)
 
-- Status: done locally, not committed or deployed.
+- Status: live. Committed `66759ed` (with the Oasis clean-exit `session.sh`, pushed straight to `main`); `deploy_code` moved the VM `ab189ea` → `66759ed` and restarted Distill and Plainly. Live checks: the served `kindle.css` has the 2x rules on `.page` and none on `.library`; Distill's part headings are 34px; both apps' Kindle contents pages return 200; Plainly's Kindle library body is `class="page"`; Distill 401 signed out, Plainly `/health` 200. Physical Kindle check pending.
 - Owner: the contents view is too small; it should follow the home screen's size in both apps. Only the library had the 2x rules (`.library`); the contents page used the base 20px text, 21px chapters and 18px buttons.
 - Change: the 2x block now targets `.page` (library, contents, 404), plus doubled `.book-head`, `.cover` (260px), `.book-meta h1` (56px), and Distill's part headings (34px). Removed the now-unused `library` body class from both library templates; Plainly's library golden is back to `class="page"`; `test_kindle_sizes_match_distill` no longer checks that class (the size is CSS, checked in e2e).
 - Tests first: contents-page 2x checks in `distill.mjs` (body 40px, title 56px, chapters 42px, parts 34px, buttons 88/36px, cover 260px, no sideways overflow) and `kindle_mode.mjs` (same for Plainly); both red, then green. pytest 1,470 passed. All 14 Plainly e2e scripts pass; `distill.mjs` passes apart from the intermittent library-filter check (fails on main too).
 
 ## 2026-11-30: Oasis: clean exit when the browser closes
 
-- Status: installed on the Oasis (SHA256 matches the repo; previous copy `session.sh.before-cleanclose-20261130`); confirmation on the next close pending. Not committed.
+- Status: installed on the Oasis (SHA256 matches the repo; previous copy `session.sh.before-cleanclose-20261130`) and committed in `66759ed`; confirmation on the owner's next browser close pending.
 - Every browser close logged a display-policy traceback (`stdin:166: stdin:67: closed`) and, from the gesture helper, `PANIC: unprotected error in call to Lua API (bad callback)`. Cleanup still restored the toolbar.
 - Cause (gesture helper): the 20ms loop is JIT-compiled; once the browser window is gone, the first X error invokes the Lua error-handler callback from compiled code, which LuaJIT cannot do. Reproduced on the Oasis with a standalone script: a compiled `XGetWindowProperty` loop switched to a dead window gives the same PANIC; with `jit.off()` all 501 errors are handled.
 - Fix: `jit.off()` in the gesture helper; the display policy treats a closed DevTools connection as the browser closing (one log line). Guard test `test_closing_the_browser_ends_the_oasis_helpers_cleanly` (red, then green); 40 shared Kindle tests pass; both Lua chunks compile with the Oasis's LuaJIT.
