@@ -3,6 +3,15 @@
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
 
+## 2026-11-30: Distill audio recorded straight from the live site
+
+- Status: built and tested on `pengyaoc/audio-catchup`; not yet pushed or deployed.
+- Owner: the Mac's local DB should be a test DB that no longer needs to catch up with the live site; recording should ask the VM over SSH instead of pulling. Also: clean up the backup once done, and keep `distill-latest.tar.gz`.
+- Design: `docs/superpowers/specs/2026-11-30-distill-audio-from-live-design.md`; plan: `docs/superpowers/plans/2026-11-30-distill-audio-from-live.md`.
+- New: `distill/scripts/live_audio.py` (VM: `todo` lists stale or missing live chapters with their spoken units; `apply` installs audio rows in one transaction, skipping chapters whose text changed). `distill/scripts/live_record.py` (Mac: `plan`, `LiveSender.send/verify/cleanup` over the existing SSH helpers). `media_transfer backup --name`. `make_audio --app distill --deploy` now records from the live plan, sends each book before the next, checks the VM, then deletes its own backup `backups/distill-live-audio.tar.gz` (kept on failure). `--dry-run --deploy` shows the live plan. The local DB is never opened.
+- Removed: `distill/audio_app.prepare/deploy` and Plainly's `deploy = None`, which nothing uses now. Six old `--deploy` tests that described pull-then-deploy were replaced (named in commit `59d16b3`).
+- Tests first: `test_live_audio.py` (13), `test_live_record.py` (12; a fake VM runs the real VM scripts and prints a noise line before each reply), new live tests in `test_make_audio.py`. Full suite: 1,499 passed.
+
 ## 2026-11-30: Distill audio catch-up; pull_db fixed for image downloads
 
 - Status: done. `make_audio --app distill --all --jobs 4 --deploy` recorded all 30 chapters and deployed them (exit 0). A follow-up `deploy_db` (nothing to send, full check): integrity ok, 2,262 audio rows match, 2,258 media files present. A library-wide dry run now shows 0 chapters to render. The `pull_db` fix is committed on `pengyaoc/audio-catchup`; the VM needs no `deploy_code`, since `pull_db` runs only on the Mac.
