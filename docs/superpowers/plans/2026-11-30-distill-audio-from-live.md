@@ -15,6 +15,7 @@
 - The Mac's local DB is a test DB. The live path never opens `--db` / `config.DATABASE_PATH`.
 - No book text goes from the Mac to the VM; only audio rows and Opus files go up.
 - No live audio is deleted.
+- The run's own VM backup (`backups/distill-live-audio.tar.gz`) is deleted once the final check passes and kept if anything fails (owner, 2026-11-30). The shared `distill-latest.tar.gz` that `push_book`/`deploy_db` keep is never touched.
 - VM writes run as the service user: `sudo -u <SERVICE_USER> env PYTHONPATH=<repo> <repo>/venv/bin/python -m distill.scripts.live_audio ...`. The repo root is `DISTILL_VM_REPO_ROOT`, or else `Path(DISTILL_VM_REMOTE_DB).parent.parent`, the same as in `deploy_db._remote_media`.
 - Any JSON a VM command prints is parsed from the **last non-empty line** of the SSH output (lesson of `93b0cf6`).
 - Stale rule: exactly `AudioStoreMixin.stale_or_missing_audio` (missing, checksum differs, or voice in `CUT_OFF_VOICES`; chapters with no spoken units are left out).
@@ -121,6 +122,7 @@ def test_apply_cli_reads_stdin_prints_json(live, monkeypatch, capsys)
 
 **Files:**
 - Create: `distill/scripts/live_record.py`
+- Modify: `distill/scripts/media_transfer.py` (`backup_metadata(db_path, owner=None, name=None)`: destination `backups/{name or stem + '-latest'}.tar.gz`; `backup` subcommand gains `--name`)
 - Test: `tests/distill/test_live_record.py`
 
 **Interfaces:**
@@ -128,7 +130,8 @@ def test_apply_cli_reads_stdin_prints_json(live, monkeypatch, capsys)
 - Produces:
   - `plan(settings: dict, slug: str | None, run=subprocess.run) -> dict`: Task 1's JSON, from the last non-empty line of the output. Raises `DeployError` (missing settings, SSH failure, or `not live: <slug>`).
   - `class LiveSender(settings: dict, run=subprocess.run)` with:
-    - `send(store: MediaStore, rows: list[dict]) -> dict`. On its first call only, it backs up with `{helper} backup --db <remote_db> --owner <svc>`. It packs the keys in `rows` that are missing from `_remote_media_keys` into a temporary tar and uploads it with `_upload` as `distill-media.new.tar`. It then runs `{helper} install ~/distill-media.new.tar --media-dir <remote_media> --owner <svc>`, uploads `{"rows": rows}` as `distill.live-audio.json`, runs `live_audio apply ... < ~/distill.live-audio.json`, and removes both remote files. It returns apply's JSON (last line).
+    - `send(store: MediaStore, rows: list[dict]) -> dict`. On its first call only, it backs up with `{helper} backup --db <remote_db> --owner <svc> --name distill-live-audio`, which writes `<remote_db dir>/backups/distill-live-audio.tar.gz` and leaves the shared `distill-latest.tar.gz` alone. It packs the keys in `rows` that are missing from `_remote_media_keys` into a temporary tar and uploads it with `_upload` as `distill-media.new.tar`. It then runs `{helper} install ~/distill-media.new.tar --media-dir <remote_media> --owner <svc>`, uploads `{"rows": rows}` as `distill.live-audio.json`, runs `live_audio apply ... < ~/distill.live-audio.json`, and removes both remote files. It returns apply's JSON (last line).
+    - `cleanup() -> None`: `sudo rm -f <remote_db dir>/backups/distill-live-audio.tar.gz`. It is called only after `verify()` passes. When it fails, the run warns but doesn't fail, since the audio is already live.
     - `verify() -> None`. It runs `db_patch check --db <remote_db>` and re-runs `todo`. Every applied `(chapter_id, mode)` must be absent from the result and every applied storage key present in `_remote_media_keys`. The curl on `127.0.0.1:<port>/` must return `401`. Any failure raises `DeployError`.
 
 - [ ] **Step 1: Write the failing tests.** Use a `FakeVM` modelled on `tests/distill/test_pull_db.py::FakeVM`. It runs `live_audio.main`, `media_transfer.main` and `db_patch.main` for real against a temporary live DB and media dir. For ssh `--command`s that call those modules it captures stdout, **prefixes `"noise line\n"`**, and returns `sha256sum` lines like the existing fake. It also answers the curl with `401`.
@@ -142,6 +145,8 @@ def test_send_backs_up_once_uploads_only_new_media_and_applies(vm, tmp_path):
 def test_send_skipped_rows_are_reported(vm): # edit a live chapter after plan → result['skipped'] names it
 def test_upload_hash_mismatch_stops_before_apply(vm): # vm.corrupt_uploads=True → DeployError, no 'live_audio apply' call
 def test_verify_passes_after_send_and_fails_on_non_401(vm)
+def test_cleanup_removes_only_the_run_backup(vm)  # after send+verify+cleanup: backups/distill-live-audio.tar.gz gone, a pre-existing distill-latest.tar.gz untouched
+def test_backup_name_writes_its_own_archive(tmp_path)  # media_transfer.backup_metadata(db, name='distill-live-audio') → backups/distill-live-audio.tar.gz; distill-latest.tar.gz not created
 def test_live_record_never_touches_local_db(vm, tmp_path, monkeypatch): # monkeypatch distill.config.DATABASE_PATH to a missing path; it stays missing
 ```
 
@@ -169,7 +174,7 @@ Behaviour of `main` when `args.deploy` and `getattr(app, 'live', None)`:
 2. With `--dry-run`, print one line per book in today's format, `{slug} [{lang}, {mode}]: {n} to render (~{h:.1f} h of audio)`, or `Nothing to record.` when the plan has no books, and return 0.
 3. Run the voice check (ref dir `Path(app.DEFAULT_DB).parent / 'distill-voice-refs'`).
 4. For each book, render its chapters (jobs as today; a `RenderFailed` stops that book), call `sender.send(store, finished_rows)` if any rows are finished, and print `{slug}: sent {applied}, skipped {skipped}`.
-5. Call `sender.verify()`, print `Deployed audio.`, and return 0 if every book finished, otherwise 1.
+5. Call `sender.verify()`, then `sender.cleanup()` (the run's backup is deleted only after a passing check; on any failure it is kept and its path printed), print `Deployed audio.`, and return 0 if every book finished, otherwise 1.
 
 The `--dry-run --deploy` rejection stays only for apps without `live`. Plainly is unchanged.
 
@@ -182,7 +187,8 @@ def test_live_dry_run_with_nothing_to_record_says_so(live_env, capsys)  # plan {
 def test_live_run_sends_each_book_before_the_next(live_env)   # events == [render b1…, send b1, render b2…, send b2, verify]
 def test_live_failed_chapter_still_sends_finished_ones(live_env)  # exit 1; send called with the finished rows only
 def test_live_unknown_book_exits_1(live_env)  # plan raises DeployError('not live: x') → 1, nothing rendered
-def test_live_send_failure_exits_1_without_verify(live_env)
+def test_live_send_failure_exits_1_without_verify(live_env)  # and cleanup is not called: the backup is kept
+def test_live_success_cleans_up_after_verify(live_env)  # events end with verify, cleanup
 def test_without_deploy_records_locally_as_before(env)   # existing local tests stay green
 ```
 

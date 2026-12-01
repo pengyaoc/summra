@@ -153,6 +153,6 @@ next run's `todo` then lists only what is still missing.
   `distill/scripts/` (my lean) or `shared/audio/`.
 - Keep `deploy_db` unchanged; the runbook stops recommending it for new audio. Removing
   it is a later, separate change.
-- One backup per run, not per book. The backup replaces the single archive, so per-book
+- One backup per run, not per book. Owner (2026-11-30): clean up the backup once done. The run writes its own `backups/distill-live-audio.tar.gz` (new `--name` on `media_transfer backup`) and deletes it after the final check passes; on failure it is kept for a restore. The shared `distill-latest.tar.gz` is left alone. The backup replaces the single archive, so per-book
   backups would only cost time.
 - Output format of the plan and progress lines: match today's `make_audio` lines.
