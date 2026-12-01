@@ -5,7 +5,7 @@
 
 ## 2026-11-30: Distill Kindle: hyphenate English, open up line spacing
 
-- Status: done locally, not committed or deployed. Deploying needs `pip install -r distill/requirements.txt` on the VM first (new `pyphen`), then `deploy_code`.
+- Status: live. Committed `564716f` (pushed straight to `main`). `pyphen==0.19.0` was pip-installed into the VM's shared venv first, then `deploy_code` moved the VM `450b949` → `564716f` and restarted Distill and Plainly (a `shared/` .py changed). Live check: the Kindle reader for *Justice* (chapter 2) serves 313 soft hyphens, signed-out requests get 401, and the public URL redirects (302) to sign-in. Physical Kindle check is pending.
 - Problem (owner's photo of *Justice* on a Kindle): justified lines had wide gaps between words, and the text felt dense. The Kindle browser ignores CSS `hyphens: auto`, so nothing broke long words.
 - Fix: new `shared/kindle/hyphenate.py` adds soft hyphens on the server (pyphen, `en` → `en_US`; tags and entities untouched; no-op for languages without a dictionary such as `zh`), applied per flow block in `distill/kindle_routes.reader_page`. `distill_kindle.css` sets the Kindle reader's line-height to 1.7 (was 1.5). Margins are unchanged: they are the shared `kindle.js` `GAP`, which Plainly also uses.
 - Tests first (red, then green): 2 pytest cases in `tests/distill/test_kindle.py`, 2 checks in the Kindle pass of `tests/e2e/distill.mjs`.
