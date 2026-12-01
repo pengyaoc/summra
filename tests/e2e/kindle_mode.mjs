@@ -363,6 +363,10 @@ await page.goto(`${base}/books/${SLUG}/read?ch=1&text=plain`);
 const vp = page.viewportSize();
 const noScroll = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1);
 check(noScroll, "reader page does not scroll");
+// Kindle-book texture (shared with Distill): open line spacing, soft hyphens for justified lines.
+const leading = await page.evaluate(() => { const s = getComputedStyle(document.getElementById("flow")); return parseFloat(s.lineHeight) / parseFloat(s.fontSize); });
+check(leading >= 1.69, `reader line spacing is open (${leading.toFixed(2)} >= 1.7)`);
+check(await page.evaluate(() => document.getElementById("flow").textContent.includes("­")), "reader text carries soft hyphens");
 const footer = async () => (await page.locator("#foot").innerText()).trim();
 const flowLeft = () => page.evaluate(() => document.getElementById("flow").style.left);
 const cancelsDrag = async (selector) => page.locator(selector).evaluate((el) =>

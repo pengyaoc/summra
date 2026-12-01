@@ -4,9 +4,6 @@
 .font-song .flow { font-family: Bookerly, "STBShusong", "STSong", "Song S", "Songti SC", "STSongTC", serif; }
 .font-hei .flow { font-family: "Amazon Ember", "STHeiti", "MYing Hei S", "MHei", "Heiti SC", "STHeitiTC", sans-serif; }
 
-/* A Kindle book's open leading at every size; the shared 1.5 read as dense. */
-html.kindle .flow { line-height: 1.7; }
-
 /* Distill's block vocabulary on the shared Kindle e-ink pages. No JavaScript here:
    kindle.js paginates .flow into columns, so nothing may be split across one. */
 

@@ -8,6 +8,8 @@ from pathlib import Path
 from flask import Flask, request
 from jinja2 import ChoiceLoader, FileSystemLoader
 
+from shared.kindle.hyphenate import hyphenate_html
+
 SHARED_TEMPLATES = Path(__file__).resolve().parent / 'templates'
 
 
@@ -110,3 +112,4 @@ def install_shared_ui(app: Flask) -> None:
     shared template by providing one at the same path. Shared templates live
     under shared/templates/shared/ to keep names from colliding."""
     app.jinja_loader = ChoiceLoader([app.jinja_loader, FileSystemLoader(str(SHARED_TEMPLATES))])
+    app.add_template_filter(hyphenate_html, 'kindle_hyphens')  # shared/kindle/reader_base.html

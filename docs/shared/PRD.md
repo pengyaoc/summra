@@ -1,5 +1,12 @@
 # Shared platform — Product Requirements
 
+## 2026-11-30: Kindle text reads like a Kindle book (both apps)
+
+On a Kindle, Plainly and Distill hyphenate long English words at line ends, the
+way a Kindle book does, so justified lines no longer open wide gaps between
+words. Lines are also spaced more openly (1.7) at every text size. Chinese text
+is not hyphenated.
+
 ## 2026-11-28: One website reader for both Kindles
 
 Both Kindles have the same reading requirements: saved font and size, pagination,

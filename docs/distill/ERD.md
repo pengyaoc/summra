@@ -5,20 +5,9 @@
 
 ## 2026-11-30 — Kindle hyphenation and line spacing
 
-The Kindle browser ignores CSS `hyphens: auto`, so the shared justified `.flow`
-stretched word gaps on lines that could not fit the next long word.
-`shared/kindle/hyphenate.py` (`hyphenate_html(html, lang)`) inserts soft hyphens
-(U+00AD) into words of 5+ letters with `pyphen` (pinned in
-`distill/requirements.txt`; bare `en` maps to `en_US`). Tags and entities are
-left untouched. It returns the HTML unchanged when `pyphen` has no dictionary
-for the language (e.g. `zh`). `distill/kindle_routes.reader_page` applies it to
-each flow block with the book's `lang`. Progress quotes and character counts come
-from the blocks, not the flow, so they are unaffected. `distill_kindle.css` sets
-`html.kindle .flow { line-height: 1.7 }` over the shared per-size 1.5. Side
-margins stay at the shared `kindle.js` `GAP` (72px). Tests:
-`tests/distill/test_kindle.py` (hyphenated English, untouched tags/entities, no
-hyphens for `zh`) and `tests/e2e/distill.mjs` (Kindle line spacing >= 1.7, soft
-hyphens present for English).
+First shipped for Distill only (`564716f`), then moved into the shared Kindle
+reader for both apps the same day. Distill's `kindle_routes` and
+`distill_kindle.css` no longer carry their own copies. See `docs/shared/ERD.md`.
 
 ## 2026-11-03 — GitHub and VM synchronization
 

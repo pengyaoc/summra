@@ -2,6 +2,11 @@
 
 > Split out of `docs/PRD.md` on 2026-11-11. Plainly only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## 2026-11-30 — Kindle text reads like a Kindle book
+
+Plainly's Kindle reader hyphenates long words at line ends and uses more open
+line spacing (1.7), shared with Distill. See `docs/shared/PRD.md`.
+
 ## Product Vision
 
 Plainly makes public-domain classics easier to read. The headline feature is a **sentence-by-sentence rewrite of every chapter into modern English**, displayed side-by-side with the original. Summaries (short and full), chapter-by-chapter breakdowns, AI illustrations, and audio narration round out the experience.

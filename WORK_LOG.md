@@ -3,6 +3,14 @@
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
 
+## 2026-11-30: Kindle hyphenation and line spacing shared with Plainly
+
+- Status: done locally, not committed or deployed. Deploy needs only `deploy_code` (`pyphen` is already in the VM's shared venv); it restarts both apps.
+- Owner asked for the Distill Kindle fix (`564716f`, entry below) in Plainly's Kindle reader too, as code both apps share.
+- Hyphenation moved from `distill/kindle_routes.py` into the shared reader template: `shared/web.install_shared_ui` registers `hyphenate_html` as the `kindle_hyphens` filter, and `shared/templates/shared/kindle/reader_base.html` wraps `flow_body` in it with the page's `lang` block. Line-height 1.7 moved from `distill_kindle.css` into every size in `shared/static/css/kindle.css` (Plainly was 1.5/1.55). `pyphen` added to `plainly/requirements.txt` and `deploy/plainly/requirements-prod.txt`; the VM's shared venv already has it.
+- Tests first (red, then green): `test_reader_hyphenates_english_for_justified_lines` in `tests/plainly/test_kindle_mode.py`; line-spacing and soft-hyphen checks in `tests/e2e/kindle_mode.mjs`. Test change flagged: that file's `body()` helper now strips soft hyphens, because three content tests match whole words ("Ishmael", "Entering") that now carry them.
+- Verified: pytest 1,466 passed. All 14 Plainly e2e scripts pass on the branch; on main's code only `kindle_mode` fails, on the 2 new checks. `distill.mjs` passes (apart from the intermittent "a filter returns to the library section", which also fails on main). This worktree needed copies of the gitignored covers/illustrations/guides and `data/database.db` for e2e.
+
 ## 2026-11-30: Distill Kindle: hyphenate English, open up line spacing
 
 - Status: live. Committed `564716f` (pushed straight to `main`). `pyphen==0.19.0` was pip-installed into the VM's shared venv first, then `deploy_code` moved the VM `450b949` → `564716f` and restarted Distill and Plainly (a `shared/` .py changed). Live check: the Kindle reader for *Justice* (chapter 2) serves 313 soft hyphens, signed-out requests get 401, and the public URL redirects (302) to sign-in. Physical Kindle check is pending.

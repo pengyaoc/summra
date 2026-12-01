@@ -1,12 +1,28 @@
 # Shared platform — Engineering Reference
 
-## 2026-11-30: Kindle soft hyphens (`shared/kindle/hyphenate.py`)
+## 2026-11-30: Kindle hyphenation and line spacing, both apps
 
-`hyphenate_html(html, lang)` inserts soft hyphens into the text of server-rendered
-Kindle HTML, because the Kindle browser ignores CSS `hyphens: auto`. It uses
-`pyphen` and leaves tags and entities alone. Only Distill calls it for now, so
-`pyphen` is in `distill/requirements.txt`; Plainly would need it in its own
-requirements before using it. Details: `docs/distill/ERD.md`.
+The Kindle browser ignores CSS `hyphens: auto`, so the shared justified `.flow`
+stretched word gaps on lines that could not fit the next long word.
+- `shared/kindle/hyphenate.py`: `hyphenate_html(html, lang)` inserts soft hyphens
+  (U+00AD) into words of 5+ letters with `pyphen` (bare `en` maps to `en_US`). Tags
+  and entities are left untouched, and the HTML comes back unchanged when `pyphen`
+  has no dictionary for the language (e.g. `zh`).
+- `shared/web.install_shared_ui` registers it as the `kindle_hyphens` filter, and
+  `shared/templates/shared/kindle/reader_base.html` wraps each app's `flow_body`
+  block in it with the page's `lang` block (`self.lang()`): Distill passes
+  `book.lang`, Plainly the default `en`. The heading and chapter-end controls are
+  outside that block. Progress quotes and character counts come from the content,
+  not the HTML, so they are unaffected.
+- `shared/static/css/kindle.css`: every `.fs-N .flow` size uses `line-height: 1.7`
+  (was 1.5/1.55). Side margins stay at `kindle.js` `GAP` (72px).
+- `pyphen==0.19.0` is in `distill/requirements.txt`, `plainly/requirements.txt` and
+  `deploy/plainly/requirements-prod.txt` (the VM's apps share one venv).
+- Tests: `tests/distill/test_kindle.py` (hyphenated English, untouched tags and
+  entities, none for `zh`) and `tests/plainly/test_kindle_mode.py` (hyphenated
+  paragraph; its `body()` helper strips soft hyphens so the content tests still
+  match words). The e2e checks are in the Kindle passes of `tests/e2e/distill.mjs`
+  and `tests/e2e/kindle_mode.mjs` (line spacing >= 1.7, soft hyphens present).
 
 ## 2026-11-28: Shared website Kindle controller and browser adapters
 

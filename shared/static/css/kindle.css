@@ -135,17 +135,17 @@ button.btn { -webkit-appearance: none; }
 .chapter-end { text-align: center; padding: 2em 0 1em; -webkit-column-break-inside: avoid; break-inside: avoid; }
 .end-mark { font-size: 1.4em; text-indent: 0 !important; margin: 0 0 1em !important; }
 
-/* Reading font sizes (kfs cookie). */
-.fs-1 .flow { font-size: 16px; line-height: 1.5; }
-.fs-2 .flow { font-size: 18px; line-height: 1.5; }
-.fs-3 .flow { font-size: 21px; line-height: 1.55; }
-.fs-4 .flow { font-size: 25px; line-height: 1.55; }
-.fs-5 .flow { font-size: 30px; line-height: 1.5; }
-.fs-6 .flow { font-size: 36px; line-height: 1.5; }
-.fs-7 .flow { font-size: 42px; line-height: 1.5; }
-.fs-8 .flow { font-size: 50px; line-height: 1.5; }
-.fs-9 .flow { font-size: 60px; line-height: 1.5; }
-.fs-10 .flow { font-size: 72px; line-height: 1.5; }
+/* Reading font sizes (kfs cookie). Line-height 1.7 is a Kindle book's open leading. */
+.fs-1 .flow { font-size: 16px; line-height: 1.7; }
+.fs-2 .flow { font-size: 18px; line-height: 1.7; }
+.fs-3 .flow { font-size: 21px; line-height: 1.7; }
+.fs-4 .flow { font-size: 25px; line-height: 1.7; }
+.fs-5 .flow { font-size: 30px; line-height: 1.7; }
+.fs-6 .flow { font-size: 36px; line-height: 1.7; }
+.fs-7 .flow { font-size: 42px; line-height: 1.7; }
+.fs-8 .flow { font-size: 50px; line-height: 1.7; }
+.fs-9 .flow { font-size: 60px; line-height: 1.7; }
+.fs-10 .flow { font-size: 72px; line-height: 1.7; }
 
 /* Paginated once kindle.js runs: the page never scrolls. */
 .reader-loading body { visibility: hidden; }

@@ -69,7 +69,8 @@ def kget(client, path, **kw):
 
 
 def body(resp):
-    return resp.get_data(as_text=True)
+    """The page without the reader's soft hyphens, so tests can match the words."""
+    return resp.get_data(as_text=True).replace('\u00ad', '')
 
 
 def test_kindle_home_is_the_eink_library(client):
@@ -137,6 +138,17 @@ def test_reader_shows_plain_english_paragraphs_by_default(client):
     assert html.count('Loomings') == 2  # <title> + heading
     assert 'href="/books/moby-dick/read?ch=2' in html
 
+
+
+def test_reader_hyphenates_english_for_justified_lines(client):
+    # Same shared Kindle reader as Distill: the Kindle browser ignores CSS hyphens,
+    # so soft hyphens let long words break instead of stretching word gaps.
+    book = client.db.add_book(title='Justice', author='M. Sandel', filename='j.txt', full_text='x')
+    client.db.update_book_slug(book, 'justice')
+    client.db.add_chapter(book, 1, 'One', 's', chapter_text='A shared civic responsibility.')
+    html = kget(client, '/books/justice/read?ch=1&text=original').get_data(as_text=True)
+    assert '<p data-i="0">A shared civic re\u00adspon\u00adsi\u00adbil\u00adi\u00adty.</p>' in html
+    assert '<title>One' in html  # outside the flow: untouched
 
 def test_reader_original_text_is_escaped(client):
     html = body(kget(client, '/books/moby-dick/read?ch=1&text=original'))

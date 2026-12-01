@@ -1,7 +1,8 @@
 {#
   Kindle reader page, shared. An app's reader.html extends this, fills the
   `flow_body` block (units carrying data-i), and may add `flow_class` and
-  override the `lang` block (html lang, default en).
+  override the `lang` block (html lang, default en). The flow body gets soft
+  hyphens in that language (shared/kindle/hyphenate.py).
 
   Required context:
     book           .id .slug .title
@@ -37,7 +38,7 @@ window.kindleLoadingTimeout = setTimeout(function () {
 <div id="viewport">
   <div id="flow" class="flow{% block flow_class %}{% endblock %}">
     <h1 class="chapter-title">{{ chapter.chapter_title or ('Chapter ' ~ chapter.chapter_number) }}</h1>
-    {% block flow_body %}{% endblock %}
+    {% filter kindle_hyphens(self.lang()) %}{% block flow_body %}{% endblock %}{% endfilter %}
     <div id="chapter-end" class="chapter-end">
       {% if next_url %}
       <p class="end-mark">&#10086;</p>

@@ -8,7 +8,7 @@
 English Kindle pages hyphenate long words at line ends, the way a Kindle book
 does, so justified lines no longer open wide gaps between words. Lines are also
 spaced more openly (1.7 instead of 1.5) at every text size. Chinese text is
-unchanged apart from the spacing. Plainly's Kindle pages are unchanged.
+unchanged apart from the spacing. Plainly's Kindle pages got the same change the same day (see `docs/shared/PRD.md`).
 
 ## 2026-11-30 — Every summarized chapter has an image
 
