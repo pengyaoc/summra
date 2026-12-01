@@ -145,14 +145,16 @@ def prune_media(db_path, media_dir=None, grace_seconds=PRUNE_GRACE_SECONDS, now=
     return removed, freed
 
 
-def backup_metadata(db_path, owner=None):
+def backup_metadata(db_path, owner=None, name=None):
     """Atomically replace the one app archive after verifying SQLite snapshots.
 
     File media is immutable and backed up separately; `prune_media` keeps every
     object this snapshot references, so restoring it still works. No account/progress writes.
     """
     db_path = Path(db_path)
-    destination = db_path.parent / 'backups' / f'{db_path.stem}-latest.tar.gz'
+    if name is not None and not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+        raise ValueError(f'Bad backup name: {name!r}')
+    destination = db_path.parent / 'backups' / f'{name or db_path.stem + "-latest"}.tar.gz'
     destination.parent.mkdir(parents=True, exist_ok=True)
     sources = [db_path, db_path.with_name(db_path.stem + '_user.db'),
                db_path.with_name(db_path.stem + '_pairing.db')]
@@ -200,6 +202,7 @@ def main(argv=None):
     backup = commands.add_parser('backup')
     backup.add_argument('--db', type=Path, required=True)
     backup.add_argument('--owner')
+    backup.add_argument('--name', help='archive name under backups/ (default: <db stem>-latest)')
     pack = commands.add_parser('pack', help='tar the objects named in a file, one key per line (pull_db)')
     pack.add_argument('--media-dir', type=Path, required=True)
     pack.add_argument('--keys', type=Path, required=True)
@@ -221,7 +224,7 @@ def main(argv=None):
     elif args.command == 'install':
         print('Verified media objects:', install_archive(args.archive, args.media_dir, args.owner))
     else:
-        print('Verified metadata backup:', backup_metadata(args.db, args.owner))
+        print('Verified metadata backup:', backup_metadata(args.db, args.owner, args.name))
 
 
 if __name__ == '__main__':
