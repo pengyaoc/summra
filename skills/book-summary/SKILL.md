@@ -9,7 +9,7 @@ description: Use when the user provides a full-length book (PDF, EPUB, MOBI, or 
 
 Turns a full-length book (often 300-1000+ pages, one file or a multi-volume set) into a comprehensive, chapter-by-chapter reading companion in **Distill**, the owner's private book-summary reader at https://pengyaochen.com/distill: detailed per-chapter summaries that preserve specific facts, names, dates and arguments (not vague gists), a key-points block per chapter, contextual images, an Overview and a Sources section.
 
-The deliverable is a Distill book folder in the scratchpad, `<scratchpad>/<slug>/book.json` plus `images/`, which `push_book.py` validates, imports into the local master DB (`data/distill.db` in the summra repo) and deploys. Distill's Kindle mode covers e-reader reading, so there is no separate EPUB export. The format's source of truth is `distill/book_format.py` in the summra repo (spec: `docs/superpowers/specs/2026-10-24-distill-design.md` §5.2).
+The deliverable is a Distill book folder in the scratchpad, `<scratchpad>/<slug>/book.json` plus `images/`, which `push_book.py` validates and, with `--deploy`, imports straight into the live Distill DB on the VM (the source of truth for book text; no local DB is involved). Distill's Kindle mode covers e-reader reading, so there is no separate EPUB export. The format's source of truth is `distill/book_format.py` in the summra repo (spec: `docs/superpowers/specs/2026-10-24-distill-design.md` §5.2).
 
 ## When to Use
 
@@ -221,7 +221,7 @@ It exits non-zero if the gate fails or D2/D3 bottom out. Fix every chapter it na
 
 `score.py` deliberately covers only the scriptable dimensions — it checks **form, not truth** (that a key-points block exists, not that the points are the chapter's actual points; that a chapter hits its length band, not that the prose teaches anything). D4 (specificity), D5 (provenance), and D7 (readability) stay with the Rubric & Coherence Review agent below. A clean `score.py` run is necessary, not sufficient.
 
-**Optional visual check** in local Distill, against a throwaway user DB so no real reading progress is touched (this reads the local content DB, so it shows the book only after Phase 7's import, or import into a scratch DB first with `push_book <folder> --db $TMPDIR/d.db` and add `DISTILL_DB=$TMPDIR/d.db`):
+**Optional visual check** in local Distill, against a throwaway user DB so no real reading progress is touched (import into a scratch DB first with `push_book <folder> --db $TMPDIR/d.db` and add `DISTILL_DB=$TMPDIR/d.db`; publishing never writes the local DB):
 ```bash
 cd /Users/pengyao/Documents/dev/summra && DISTILL_USER_DB=$TMPDIR/u.db PORT=5003 venv/bin/python -m distill.app
 # then open http://localhost:5003/books/<slug>
@@ -263,9 +263,9 @@ cd /Users/pengyao/Documents/dev/summra && venv/bin/python -m distill.scripts.pus
 cd /Users/pengyao/Documents/dev/summra && venv/bin/python -m distill.scripts.push_book <scratchpad>/<slug> --deploy
 ```
 
-`--deploy` validates, imports into the local master DB `data/distill.db` (one transaction; the same slug replaces that book), then copies that DB to the VM (snapshot, upload, md5 check, service stop/swap/start). Reading progress lives in a separate user DB that is never copied. It reads its settings from the gitignored `deploy/distill/deploy.local.env`; if that file is missing in the checkout you run from, copy it from the checkout that has it (or recreate it from `deploy.local.env.example`), never commit it. Report the printed URL, `https://pengyaochen.com/distill/books/<slug>`, as the live link.
+`--deploy` validates locally, backs up the live DB, uploads the folder (SHA256-checked) and imports it on the VM into the live DB, which assigns the book id. Then it verifies the book is live. It works the same from the Mac or a cloud agent's VM (see `deploy/distill/RUNBOOK.md`). A slug that is already live is refused; add `--replace` only when the request is to update that book. Reading progress lives in a separate user DB that is never touched. It reads its settings from the gitignored `deploy/distill/deploy.local.env`; if that file is missing in the checkout you run from, copy it from the checkout that has it (or recreate it from `deploy.local.env.example`), never commit it. Report the printed URL, `https://pengyaochen.com/distill/books/<slug>`, as the live link.
 
-Then make the book's Listen audio, following distill-publish's "Listen audio" section: once the text is live, record in the background with `make_audio --book <slug> --jobs 4 --deploy`, one `make_audio` run at a time. A republish that changes chapter text needs the same step for the changed chapters.
+Then make the book's Listen audio on the Mac, following distill-publish's "Listen audio" section: once the text is live, record in the background with `make_audio --book <slug> --jobs 4 --deploy` (it pulls the live text first, then sends only audio), one `make_audio` run at a time. On a cloud agent's VM, report that audio is still to be recorded on the Mac. A republish that changes chapter text needs the same step for the changed chapters.
 
 Report: pages read, chunk/agent count, chapter count, image count and source mix (e.g. "24 embedded from the book, 8 from Wikimedia Commons, 1 from LOC"), cover source, which edition/translation was used, categories, the rubric scorecard (gate pass/fail, D1-D7 — D1/D2/D3/D6 from `score.py`, D4/D5/D7 from the review agent), audio status (chapters with audio, or still recording and when it should land), and the live URL. The skill no longer writes to the vault; the old HTML pages are an untouched archive in `~/Documents/legacy_vault/pengyao_vault_1990_to_2026H1/03_resources/book-summaries/`.
 
