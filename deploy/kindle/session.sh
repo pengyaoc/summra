@@ -299,7 +299,12 @@ end)
 if managed then pcall(call, 'Emulation.clearDeviceMetricsOverride') end
 pcall(call, 'Page.disable')
 tcp:close(); random:close(); x.XCloseDisplay(display)
-if not ok then error(err) end
+local function browser_closed(e)
+    e = tostring(e)
+    return e:match(': closed$') ~= nil or e:match('Chromium closed the connection$') ~= nil
+end
+if not ok and browser_closed(err) then print('Browser closed; display policy stopped'); io.stdout:flush() end
+if not ok and not browser_closed(err) then error(err) end
 LUA
 }
 # Input stays entirely in X11: input-only edge/corner windows intercept
@@ -308,6 +313,9 @@ LUA
 start_gestures() {
   /mnt/us/koreader/luajit - "$WINDOW" "$ORIGINAL" "$FULL" "$STATE" "${1:-run}" <<'LUA'
 local window, original, full, state, mode = unpack(arg)
+-- Xlib calls the Lua X error handler from inside the X call. From JIT-compiled
+-- code that aborts LuaJIT ("bad callback") when the browser window is gone.
+jit.off()
 local function exists(path)
     local f = io.open(path, 'r'); if f then f:close(); return true end
     return false

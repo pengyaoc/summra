@@ -189,14 +189,13 @@ def test_font_size_cookie_sets_reader_class(client):
 
 
 def test_kindle_sizes_match_distill(client):
-    # One Kindle configuration for both apps: ten sizes starting at 6 (36px),
-    # and the library at twice the shared size.
+    # One Kindle configuration for both apps: ten sizes starting at 6 (36px).
+    # (UI pages at twice the size: checked by kindle_mode.mjs, it is CSS.)
     html = body(kget(client, '/books/moby-dick/read?ch=1'))
     assert 'fs-6' in html
     assert 'data-font-size-max="10" data-font-size-default="6"' in html
     client.set_cookie('kfs', '10')
     assert 'fs-10' in body(kget(client, '/books/moby-dick/read?ch=1'))
-    assert re.search(r'<body class="[^"]*\blibrary\b', body(kget(client, '/')))
 
 
 def test_continue_reading_from_last_book_cookie(client):

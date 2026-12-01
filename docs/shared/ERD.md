@@ -1,5 +1,33 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-30: Every Kindle UI page at 2x
+
+The 2x rules in `shared/static/css/kindle.css` are scoped to `.page` (every Kindle UI
+page: library, contents, 404) instead of `.library`, and add doubled book-page rules
+(`.book-head`, 260px `.cover`, 56px `.book-meta h1`). Distill's contents part headings
+(`.list li.part`, `distill_kindle.css`) are doubled to 34px. The unused `library` body
+class is removed from both apps' Kindle library templates (Plainly golden back to
+`class="page"`). The reader (`body.reader`) is unaffected. Tests: 2x contents checks in
+`distill.mjs` and `kindle_mode.mjs` (red, then green).
+
+## 2026-11-30: Oasis helpers end cleanly when the browser closes
+
+Closing the browser destroys its X window and its DevTools connection.
+- Gesture helper (`session.sh` `start_gestures`): its 20ms loop was JIT-compiled, so
+  the first X error after the window disappeared called the Lua `XSetErrorHandler`
+  callback from compiled code, and LuaJIT aborted with `PANIC: unprotected error in
+  call to Lua API (bad callback)`. The helper now runs `jit.off()`. Reproduced on the
+  Oasis with a standalone loop (compiled loop, then a dead window: PANIC; with
+  `jit.off()`: every error handled).
+- Display policy (`start_chromium_policy`): a closed DevTools connection now logs
+  `Browser closed; display policy stopped` instead of a traceback. Other errors still
+  fail as before.
+- `session.sh` `Page.navigate` timeout: 20s (was 4s, see the Plainly launch entry in
+  `WORK_LOG.md`).
+Guard tests: `test_closing_the_browser_ends_the_oasis_helpers_cleanly`,
+`test_oasis_first_navigation_waits_for_a_slow_first_page` (source-level; no Lua
+runtime locally or in CI).
+
 ## 2026-11-30: One Kindle size configuration for both apps
 
 `KindleOptions` now defaults to ten sizes starting at 6 (36px): `font_size_max=10`,

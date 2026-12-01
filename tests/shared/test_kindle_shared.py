@@ -514,3 +514,19 @@ def test_oasis_first_navigation_waits_for_a_slow_first_page():
     assert re.search(r"socket\.gettime\(\) \+ \(seconds or 4\)", source)  # other commands keep 4s
     navigate = re.search(r"call\('Page\.navigate', \{url = start_url\}, (\d+)\)", source)
     assert navigate and int(navigate.group(1)) >= 20
+
+
+def test_closing_the_browser_ends_the_oasis_helpers_cleanly():
+    """Closing the browser destroys its window and DevTools connection.
+    Gesture helper: its hot loop is JIT-compiled, so the first X error calls the
+    Lua error handler from compiled code and LuaJIT aborts with "PANIC: ... (bad
+    callback)" (reproduced on the Oasis 2026-11-30; jit.off() survives it).
+    Display policy: a closed DevTools connection is the browser going away, not a
+    failure. No Lua runtime here: guard the on-device source."""
+    source = (ROOT / 'deploy/kindle/session.sh').read_text()
+    gestures = source[source.index('start_gestures() {'):source.index("if [ \"${1:-}\" = '--gesture-self-test' ]")]
+    assert gestures.index('jit.off()') < gestures.index('x.XSetErrorHandler(handler)')
+    policy = source[source.index('start_chromium_policy() {'):]
+    policy = policy[:policy.index('\nLUA\n')]
+    assert 'Browser closed; display policy stopped' in policy
+    assert re.search(r"if not ok and not browser_closed\(err\) then error\(err\) end", policy)

@@ -1,5 +1,11 @@
 # Shared platform — Product Requirements
 
+## 2026-11-30: Kindle contents page at the home screen's size
+
+On a Kindle, a book's contents page (cover, title, buttons, chapter list) uses the
+same doubled size as the library home screen, in both apps. So does the not-found
+page.
+
 ## 2026-11-30: Plainly's Kindle pages match Distill's
 
 Plainly's Kindle reader offers the same ten text sizes as Distill (default 36px,

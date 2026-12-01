@@ -197,23 +197,27 @@ section.reading .section { margin-top: 0; }
 .see-all { margin: 10px 0 0; text-align: right; }
 .see-all .btn { margin: 0; }
 
-/* The library at twice the shared Kindle size: its small text was hard to read and tap. */
-.library { font-size: 40px; }
-.library .masthead { padding: 32px 0 20px; }
-.library .wordmark { font-size: 60px; }
-.library .mast-link { font-size: 36px; }
-.library .section { font-size: 40px; margin-top: 36px; padding-bottom: 12px; border-bottom-width: 6px; }
-.library .list li { border-bottom-width: 2px; }
-.library .list a { padding: 18px 0; min-height: 88px; }
-.library .list .title { font-size: 42px; line-height: 1.2; }
-.library .list .author { font-size: 34px; line-height: 1.25; }
-.library .list .progress { font-size: 32px; margin: 4px 0 12px; }
-.library .list .empty { padding: 32px 0; }
-.library .bar { height: 16px; border-width: 4px; border-radius: 10px; }
-.library .bar span { height: 16px; }
-.library .btn { min-height: 88px; line-height: 88px; padding: 0 28px; border-width: 4px; font-size: 36px; }
-.library .see-all { margin-top: 20px; }
-.library .pager { margin-top: 28px; }
-.library .pager-count { padding: 0 16px; font-size: 36px; }
-.library .account { margin-top: 44px; font-size: 34px; }
-.library .fineprint { margin-top: 48px; font-size: 32px; }
+/* UI pages (library, contents, 404) at twice the size above: small text was hard to read and tap. */
+.page { font-size: 40px; }
+.page .masthead { padding: 32px 0 20px; }
+.page .wordmark { font-size: 60px; }
+.page .mast-link { font-size: 36px; }
+.page .section { font-size: 40px; margin-top: 36px; padding-bottom: 12px; border-bottom-width: 6px; }
+.page .list li { border-bottom-width: 2px; }
+.page .list a { padding: 18px 0; min-height: 88px; }
+.page .list .title { font-size: 42px; line-height: 1.2; }
+.page .list .author { font-size: 34px; line-height: 1.25; }
+.page .list .progress { font-size: 32px; margin: 4px 0 12px; }
+.page .list .empty { padding: 32px 0; }
+.page .bar { height: 16px; border-width: 4px; border-radius: 10px; }
+.page .bar span { height: 16px; }
+.page .btn { min-height: 88px; line-height: 88px; padding: 0 28px; border-width: 4px; font-size: 36px; }
+.page .see-all { margin-top: 20px; }
+.page .pager { margin-top: 28px; }
+.page .pager-count { padding: 0 16px; font-size: 36px; }
+.page .account { margin-top: 44px; font-size: 34px; }
+.page .fineprint { margin-top: 48px; font-size: 32px; }
+.page .book-head { margin: 36px 0 16px; }
+.page .cover { width: 260px; margin: 0 36px 16px 0; border-width: 2px; }
+.page .book-meta h1 { margin: 0 0 12px; font-size: 56px; }
+.page .book-meta .author { margin: 0 0 28px; }

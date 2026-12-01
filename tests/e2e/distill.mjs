@@ -475,6 +475,13 @@ try {
   await kp.goto(`${BASE}/books/${SLUG}`, { waitUntil: 'load' });
   check(await kp.locator('html.kindle').count() === 1 && await kp.locator('.contents li a').count() > 0, 'Kindle contents are listed');
   check(await kp.locator('.contents li.part').count() > 0, 'Kindle contents have part headings');
+  // The contents page follows the library's 2x size.
+  check(await px('body', 'fontSize') === 40, 'Kindle contents body text is 2x (40px)');
+  check(await px('.book-meta h1', 'fontSize') === 56, 'Kindle contents title is 2x (56px)');
+  check(await px('.contents .title', 'fontSize') === 42 && await px('.contents li.part', 'fontSize') === 34, 'Kindle contents chapters and parts are 2x');
+  check(await px('.book-meta .btn', 'minHeight') === 88 && await px('.book-meta .btn', 'fontSize') === 36, 'Kindle contents buttons are 2x');
+  check(await px('.cover', 'width') === 260, 'Kindle contents cover is 2x (260px)');
+  check(await kp.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Kindle contents do not overflow sideways');
   await kp.screenshot({ path: `${SHOTS}distill_kindle_book.png` });
 
   // The first chapter of the book with both a table and an image, found from the Kindle HTML itself.

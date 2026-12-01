@@ -29,4 +29,5 @@
 .flow th { font-weight: bold; }
 .flow .reader-table-cell { text-indent: 0; text-align: left; margin: 0.4em 0; word-wrap: break-word; }
 
-.list li.part { padding: 14px 0 4px; font-family: "Amazon Ember", Helvetica, Arial, sans-serif; font-size: 17px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; border-bottom: 2px solid #000; }
+/* Contents part headings, at the 2x UI page size. */
+.list li.part { padding: 28px 0 8px; font-family: "Amazon Ember", Helvetica, Arial, sans-serif; font-size: 34px; font-weight: bold; text-transform: uppercase; letter-spacing: 2px; border-bottom: 4px solid #000; }

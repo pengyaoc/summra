@@ -356,6 +356,15 @@ await page.screenshot({ path: join(shots, "kindle_library.png") });
 await page.goto(`${base}/books/${SLUG}`);
 check(await page.locator("h1").count() === 1, "book page has a title");
 check(await page.locator(".contents li").count() > 0, "book page lists chapters");
+{
+  // The contents page follows the library's 2x size, as in Distill.
+  const px = (sel, prop) => page.locator(sel).first().evaluate((e, p) => parseFloat(getComputedStyle(e)[p]), prop);
+  check(await px("body", "fontSize") === 40, "book page text is 2x (40px)");
+  check(await px(".book-meta h1", "fontSize") === 56, "book page title is 2x (56px)");
+  check(await px(".contents .title", "fontSize") === 42, "book page chapters are 2x (42px)");
+  check(await px(".book-meta .btn", "minHeight") === 88 && await px(".book-meta .btn", "fontSize") === 36, "book page buttons are 2x");
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "book page does not overflow sideways");
+}
 await page.screenshot({ path: join(shots, "kindle_book.png") });
 
 // Reader
