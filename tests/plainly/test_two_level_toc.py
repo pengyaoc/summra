@@ -13,12 +13,24 @@ Test books:
 5. Romeo and Juliet (pg1513) - ACT I/II with Scene I/II
 """
 
+import gzip
+import re
 import sys
 import os
 from pathlib import Path
 
 
 from plainly.scripts.content.generate_summaries import SummaryGenerator
+
+# Copies of the Gutenberg texts at these URLs (fetched 2026-11-30 from the
+# gutenberg.pglaf.org mirror), so the tests do not depend on gutenberg.org
+# being up.
+GUTENBERG_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "gutenberg"
+
+
+def _gutenberg_text(url):
+    book = re.search(r"/(pg\d+)\.txt$", url).group(1)
+    return gzip.decompress((GUTENBERG_FIXTURES / f"{book}.txt.gz").read_bytes()).decode("utf-8")
 
 
 def test_treasure_island_two_level_structure():
@@ -36,12 +48,9 @@ def test_treasure_island_two_level_structure():
     treasure_island_url = "https://www.gutenberg.org/cache/epub/120/pg120.txt"
 
     print("Testing Treasure Island two-level structure...")
-    print(f"  Downloading from {treasure_island_url}")
+    print(f"  Source: {treasure_island_url}")
 
-    # Download the book
-    import requests
-    response = requests.get(treasure_island_url)
-    text = response.text
+    text = _gutenberg_text(treasure_island_url)
 
     # Create generator instance
     generator = SummaryGenerator(api_key="dummy")
@@ -86,12 +95,9 @@ def test_war_and_peace_two_level_structure():
     war_peace_url = "https://www.gutenberg.org/cache/epub/2600/pg2600.txt"
 
     print("Testing War and Peace two-level structure...")
-    print(f"  Downloading from {war_peace_url}")
+    print(f"  Source: {war_peace_url}")
 
-    # Download the book
-    import requests
-    response = requests.get(war_peace_url)
-    text = response.text
+    text = _gutenberg_text(war_peace_url)
 
     # Create generator instance
     generator = SummaryGenerator(api_key="dummy")
@@ -137,12 +143,9 @@ def test_anna_karenina_two_level_structure():
     anna_karenina_url = "https://www.gutenberg.org/cache/epub/1399/pg1399.txt"
 
     print("Testing Anna Karenina two-level structure...")
-    print(f"  Downloading from {anna_karenina_url}")
+    print(f"  Source: {anna_karenina_url}")
 
-    # Download the book
-    import requests
-    response = requests.get(anna_karenina_url)
-    text = response.text
+    text = _gutenberg_text(anna_karenina_url)
 
     # Create generator instance
     generator = SummaryGenerator(api_key="dummy")
@@ -198,12 +201,9 @@ def test_romeo_juliet_two_level_structure():
     romeo_juliet_url = "https://www.gutenberg.org/cache/epub/1513/pg1513.txt"
 
     print("Testing Romeo and Juliet two-level structure...")
-    print(f"  Downloading from {romeo_juliet_url}")
+    print(f"  Source: {romeo_juliet_url}")
 
-    # Download the book
-    import requests
-    response = requests.get(romeo_juliet_url)
-    text = response.text
+    text = _gutenberg_text(romeo_juliet_url)
 
     # Create generator instance
     generator = SummaryGenerator(api_key="dummy")
@@ -248,12 +248,9 @@ def test_principles_political_economy_two_level():
     ppe_url = "https://www.gutenberg.org/cache/epub/30107/pg30107.txt"
 
     print("Testing Principles of Political Economy two-level structure...")
-    print(f"  Downloading from {ppe_url}")
+    print(f"  Source: {ppe_url}")
 
-    # Download the book
-    import requests
-    response = requests.get(ppe_url)
-    text = response.text
+    text = _gutenberg_text(ppe_url)
 
     # Create generator instance
     generator = SummaryGenerator(api_key="dummy")

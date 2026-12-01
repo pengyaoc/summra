@@ -12,8 +12,10 @@ Tests for:
 
 import sys
 import os
+import types
 
 
+from plainly.scripts.content import generate_summaries
 from plainly.scripts.content.generate_summaries import (
     normalize_book_title,
     fix_roman_numerals_in_text,
@@ -170,8 +172,10 @@ class TestGetGutenbergCoverUrl:
     """Test Gutenberg cover URL generation"""
 
     @pytest.fixture
-    def generator(self):
-        """Create a SummaryGenerator instance"""
+    def generator(self, monkeypatch):
+        """Create a SummaryGenerator instance; gutenberg.org answers 200 for every cover"""
+        monkeypatch.setattr(generate_summaries.requests, "head",
+                            lambda url, timeout: types.SimpleNamespace(status_code=200))
         return SummaryGenerator('dummy_api_key')
 
     def test_single_digit_id(self, generator):
@@ -188,6 +192,18 @@ class TestGetGutenbergCoverUrl:
         """Test cover URL for large Gutenberg ID"""
         url = generator.get_gutenberg_cover_url(12345)
         assert url == "https://www.gutenberg.org/cache/epub/12345/pg12345.cover.medium.jpg"
+
+    def test_falls_back_to_small_cover(self, generator, monkeypatch):
+        """The medium cover is missing, so the small one is used"""
+        monkeypatch.setattr(generate_summaries.requests, "head", lambda url, timeout: types.SimpleNamespace(
+            status_code=404 if url.endswith("medium.jpg") else 200))
+        assert generator.get_gutenberg_cover_url(5) == "https://www.gutenberg.org/cache/epub/5/pg5.cover.small.jpg"
+
+    def test_no_cover_available(self, generator, monkeypatch):
+        """Every cover format fails (e.g. gutenberg.org down for maintenance)"""
+        monkeypatch.setattr(generate_summaries.requests, "head",
+                            lambda url, timeout: types.SimpleNamespace(status_code=503))
+        assert generator.get_gutenberg_cover_url(5) is None
 
 
 class TestCleanPageNumbersFromTitle:

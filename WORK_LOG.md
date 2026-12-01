@@ -2,6 +2,15 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-11-30: CI green again: offline Gutenberg tests, rebuilt app.min.js
+
+- Status: committed and pushed to `main`; deployed with `deploy_code` (see below).
+- CI on `main` had been red since 2026-11-15 for two reasons:
+  - Pytest (since 2026-11-26): 8 Plainly tests downloaded from gutenberg.org, which answers every request with "503 Temporarily Down for Maintenance". `test_two_level_toc` (5) fetched whole books; `TestGetGutenbergCoverUrl` (3) sent live `HEAD` requests. The code under test was fine: with the real texts the 5 tests pass unchanged.
+  - "Verify app.min.js is up to date" (since 2026-11-15, then hidden because it runs after Pytest): `d17e956` (Listen resume/follow fixes) changed the bundled sources without rebuilding `app.min.js`, so production Plainly has been serving a bundle without those fixes. Local servers run in development mode and load `app.js`, so local e2e never saw it.
+- Fix: the five books are now gzipped fixtures in `tests/plainly/fixtures/gutenberg/` (2.6 MB, the current `cache/epub/N/pgN.txt` files from the gutenberg.pglaf.org mirror); the cover tests stub `requests.head`, plus two new edge cases (falls back to the small cover; `None` when every format fails). `npm run build` rebuilt `app.min.js`; `build:check` passes. No application code changed.
+- Verified: pytest 1,463 passed, 0 failed. Against Plainly in production mode (`plainly.app_prod`, serving the rebuilt `app.min.js`): the 14 Plainly e2e scripts and `plainly_player` all pass.
+
 ## 2026-11-30: Live DB is the source of truth for Distill book text; publish from any machine; local DB is staging
 
 - Status: committed (`52d705a`, pushed straight to `main`, no PR) and deployed with `deploy_code`. The VM went `d17e956` -> `52d705a`, which also brought the Kindle fixes `a8b5081` and `0431996`. distill.service restarted (401), summra.service restarted (200). `push_book --deploy`, `pull_db` and the audio-only `deploy_db` have not yet been run against the live DB.
