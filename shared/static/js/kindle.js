@@ -32,9 +32,15 @@
   function removeClass(el, c) {
     el.className = (' ' + el.className + ' ').replace(' ' + c + ' ', ' ').replace(/^\s+|\s+$/g, '');
   }
-  function setCookie(name, value) {
+  function setCookie(name, value, path) {
     var expires = new Date(new Date().getTime() + 365 * 24 * 3600 * 1000).toUTCString();
-    document.cookie = name + '=' + value + '; expires=' + expires + '; path=' + (data('cookie-path') || '/');
+    document.cookie = name + '=' + value + '; expires=' + expires + '; path=' + (path || data('cookie-path') || '/');
+  }
+  // The text size is shared by the apps on one host (path /). Drop the older
+  // per-app copy first: it would be sent ahead of the shared one.
+  function setSharedSize(size) {
+    document.cookie = 'kfs=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=' + (data('cookie-path') || '/');
+    setCookie('kfs', size, '/');
   }
 
   var bookId = data('book');
@@ -408,7 +414,7 @@
     if (nextSize === size) return;
     var at = currentParagraph();
     doc.className = doc.className.replace(/\bfs-\d+\b/, 'fs-' + nextSize);
-    setCookie('kfs', nextSize);
+    setSharedSize(nextSize);
     updateSizeControls();
     layout();
     show(pageOfParagraph(at));

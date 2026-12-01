@@ -9,7 +9,7 @@ DISTILL_READER = ReaderConfig(
     default_modes=('summary',),
     features=ReaderFeatures(progress=True, illustrations=False, page_turn_hint=True, kindle=True,
                             automatic_completion=False),
-    kindle=KindleOptions((('summary', 'Summary'),), 'summary', font_size_max=10, font_size_default=6,
+    kindle=KindleOptions((('summary', 'Summary'),), 'summary',
                         font_choices=(('system', '默认'), ('song', '宋体'), ('hei', '黑体')),
                         font_default='song'),
     extra_page_blocks='figure.reader-figure, table.reader-grid',

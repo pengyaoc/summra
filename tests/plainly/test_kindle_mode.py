@@ -185,7 +185,18 @@ def test_font_size_cookie_sets_reader_class(client):
     client.set_cookie('kfs', '5')
     assert 'fs-5' in body(kget(client, '/books/moby-dick/read?ch=1'))
     client.set_cookie('kfs', '99')
-    assert 'fs-3' in body(kget(client, '/books/moby-dick/read?ch=1'))
+    assert 'fs-6' in body(kget(client, '/books/moby-dick/read?ch=1'))
+
+
+def test_kindle_sizes_match_distill(client):
+    # One Kindle configuration for both apps: ten sizes starting at 6 (36px),
+    # and the library at twice the shared size.
+    html = body(kget(client, '/books/moby-dick/read?ch=1'))
+    assert 'fs-6' in html
+    assert 'data-font-size-max="10" data-font-size-default="6"' in html
+    client.set_cookie('kfs', '10')
+    assert 'fs-10' in body(kget(client, '/books/moby-dick/read?ch=1'))
+    assert re.search(r'<body class="[^"]*\blibrary\b', body(kget(client, '/')))
 
 
 def test_continue_reading_from_last_book_cookie(client):
@@ -405,3 +416,22 @@ def test_progress_endpoint_is_404_when_the_kindle_feature_is_off(client, monkeyp
     off = replace(PLAINLY_READER, features=ReaderFeatures(kindle=False), kindle=None)
     monkeypatch.setattr(kindle, 'PLAINLY_READER', off)
     assert save(client, book_id=client.book_id, ch=1, p=0, text='plain').status_code == 404
+
+
+
+def test_text_size_is_shared_with_distill(client):
+    # The size lives at / so Plainly and Distill on one host share it; an older
+    # per-app cookie (path /plainly/) is moved there and removed.
+    def size_cookies(saved):
+        for path in ('/', '/plainly/'):
+            client.delete_cookie('kfs', path=path)
+        if saved is not None:
+            client.set_cookie('kfs', saved, path='/plainly/')
+        resp = client.get('/books/moby-dick/read?ch=1', headers={'User-Agent': KINDLE_PW},
+                          base_url='http://localhost/plainly/')
+        return [c for c in resp.headers.getlist('Set-Cookie') if c.startswith('kfs=')]
+    moved = size_cookies('8')
+    assert any(re.search(r'^kfs=8;.*Path=/(;|$)', c) for c in moved), moved
+    assert any(re.search(r'^kfs=;.*Expires=Thu, 01 Jan 1970.*Path=/plainly/', c) for c in moved), moved
+    assert size_cookies(None) == []    # nothing saved: nothing to share
+    assert size_cookies('99') == []    # out of range: not spread to the other app

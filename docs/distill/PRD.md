@@ -78,7 +78,7 @@ does not accumulate superseded audio. The first manual run freed 654 MB.
 
 ## Distill Kindle text size and Chinese fonts (2026-10-27)
 
-The Kindle reader offers ten text sizes, extending the old30px maximum to72px. New readers start at36px; saved valid sizes are preserved. The top-tap menu shows the current size level and maximum, with inactive controls at either end. Font choices are 默认 (existing fallback), 宋体 (Song) and 黑体 (Hei); the reader saves the choice and repaginates around the current paragraph. Fonts use installed Kindle faces, keeping downloads light. Song/Hei are confirmed installed on the tested PW3, but the user confirmed larger text works and 黑体 looks good on the physical stock-browser Kindle. Plainly's original size limits and font UI are retained.
+The Kindle reader offers ten text sizes, extending the old30px maximum to72px. New readers start at36px; saved valid sizes are preserved. The top-tap menu shows the current size level and maximum, with inactive controls at either end. Font choices are 默认 (existing fallback), 宋体 (Song) and 黑体 (Hei); the reader saves the choice and repaginates around the current paragraph. Fonts use installed Kindle faces, keeping downloads light. Song/Hei are confirmed installed on the tested PW3, but the user confirmed larger text works and 黑体 looks good on the physical stock-browser Kindle. Plainly's original size limits and font UI were retained at the time; since 2026-11-30 Plainly uses the same ten sizes (see `docs/shared/PRD.md`).
 
 ## Distill book actions (2026-10-27)
 

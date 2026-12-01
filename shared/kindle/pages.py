@@ -11,11 +11,9 @@ from urllib.parse import quote, urlencode
 from flask import Blueprint, after_this_request, current_app, g, render_template, request
 
 from shared.kindle import is_kindle_user_agent
-from shared.reader.config import ReaderConfig
+from shared.reader.config import KindleOptions, ReaderConfig
 from shared.reader.index import ReaderIndexMixin
 
-FONT_SIZES = range(1, 6)
-DEFAULT_FONT_SIZE = 3
 COOKIE_AGE = 365 * 24 * 3600
 
 
@@ -29,6 +27,17 @@ def kindle_mode() -> bool:
 
 def cookie_path() -> str:
     return (request.script_root or '') + '/'
+
+
+def _share_text_size(response):
+    """Keep the text size at / so the apps on one host share it. An older per-app
+    cookie is sent first (more specific path), so it is moved there and removed."""
+    saved = request.cookies.get('kfs')
+    if saved is not None and saved == str(font_size()):
+        response.set_cookie('kfs', saved, max_age=COOKIE_AGE, path='/')
+        if cookie_path() != '/':
+            response.delete_cookie('kfs', path=cookie_path())
+    return response
 
 
 def register_kindle_pages(bp: Blueprint, handlers: Dict[str, Callable[..., Any]], config: ReaderConfig) -> None:
@@ -49,6 +58,7 @@ def register_kindle_pages(bp: Blueprint, handlers: Dict[str, Callable[..., Any]]
                 return response
         if not kindle_mode():
             return None
+        after_this_request(_share_text_size)
         return handlers[request.endpoint](**(request.view_args or {}))
 
     @bp.after_app_request
@@ -101,8 +111,8 @@ def paginate(items, size, page):
 def font_size() -> int:
     config = current_app.extensions.get('reader_config')
     options = config.kindle if config else None
-    default = options.font_size_default if options else DEFAULT_FONT_SIZE
-    maximum = options.font_size_max if options else max(FONT_SIZES)
+    default = options.font_size_default if options else KindleOptions.font_size_default
+    maximum = options.font_size_max if options else KindleOptions.font_size_max
     try:
         size = int(request.cookies.get('kfs', default))
     except ValueError:

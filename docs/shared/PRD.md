@@ -1,5 +1,11 @@
 # Shared platform — Product Requirements
 
+## 2026-11-30: Plainly's Kindle pages match Distill's
+
+Plainly's Kindle reader offers the same ten text sizes as Distill (default 36px,
+up to 72px) with the level indicator, and its library is drawn at the same doubled
+size. Text size is shared: a size chosen in either app applies to both on that Kindle. The first visit after the change carries over the size already saved in that app.
+
 ## 2026-11-30: Kindle text reads like a Kindle book (both apps)
 
 On a Kindle, Plainly and Distill hyphenate long English words at line ends, the

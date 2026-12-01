@@ -102,8 +102,8 @@ def test_helpers_paginate_and_url():
         assert pages.page_number() == 1
     with app.test_request_context('/x', headers={'Cookie': 'kfs=5'}):
         assert pages.font_size() == 5
-    with app.test_request_context('/x', headers={'Cookie': 'kfs=9'}):
-        assert pages.font_size() == 3
+    with app.test_request_context('/x', headers={'Cookie': 'kfs=11'}):
+        assert pages.font_size() == 6
 
 
 def render_reader(config, text_urls, text='plain'):
@@ -502,3 +502,15 @@ def test_native_viewport_sidecar_installation(tmp_path):
     policy.symlink_to(messages)
     assert install().returncode == 1
     assert messages.read_text().startswith('browser:')
+
+
+def test_oasis_first_navigation_waits_for_a_slow_first_page():
+    """Chromium answers Page.navigate only once the page commits. On the Oasis a
+    first visit (Plainly, 2026-11-30) took over the 4s command limit, which ended
+    the display policy and left the browser bars up with no gesture to hide them.
+    No Lua runtime here: guard the source of the on-device policy."""
+    source = (ROOT / 'deploy/kindle/session.sh').read_text()
+    assert re.search(r"local function call\(method, params, seconds\)", source)
+    assert re.search(r"socket\.gettime\(\) \+ \(seconds or 4\)", source)  # other commands keep 4s
+    navigate = re.search(r"call\('Page\.navigate', \{url = start_url\}, (\d+)\)", source)
+    assert navigate and int(navigate.group(1)) >= 20

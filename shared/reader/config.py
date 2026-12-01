@@ -61,8 +61,8 @@ DEFAULT_SETTINGS = ReaderSettings(
 class KindleOptions:
     text_modes: tuple[tuple[str, str], ...]
     default_text: str
-    font_size_max: int = 5
-    font_size_default: int = 3
+    font_size_max: int = 10
+    font_size_default: int = 6
     font_choices: tuple[tuple[str, str], ...] = ()
     font_default: str = 'system'
 

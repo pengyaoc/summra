@@ -1,5 +1,29 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-30: One Kindle size configuration for both apps
+
+`KindleOptions` now defaults to ten sizes starting at 6 (36px): `font_size_max=10`,
+`font_size_default=6`. Distill's explicit values are removed, and Plainly gets the same
+range (it had 1–5, default 3, 21px). `pages.font_size()` falls back to the
+`KindleOptions` defaults instead of its own `FONT_SIZES`/`DEFAULT_FONT_SIZE` copies.
+The 2x library rules (`.library`) moved from `distill_kindle.css` into the shared
+`kindle.css`, and Plainly's Kindle library template now carries the `library` body
+class. Only the font choices stay per app (Distill: 默认/宋体/黑体, default Song).
+Saved `kfs` levels 1–5 are still valid.
+
+The text size is shared across the apps on one host: `kfs` is stored at path `/`.
+`pages._share_text_size` (an `after_this_request` on every served Kindle page) re-saves
+a valid `kfs` at `/` and deletes the per-app copy at `cookie_path()`. Browsers send the
+more specific per-app cookie first, so an older per-app size wins once and is then moved.
+An out-of-range value is not spread. `kindle.js` `setSharedSize` expires the per-app
+`kfs`, then writes it at `/`. `kff` (Distill's font choice) and reading positions stay
+per app.
+Tests: `test_kindle_sizes_match_distill` (Plainly), updated range assertions in
+`test_kindle_mode.py`, `test_kindle_shared.py` and `kindle_mode.mjs`, a library 40px
+e2e check, regenerated Plainly Kindle goldens (body class, data attributes, the
+level indicator), `test_text_size_is_shared_with_distill`, and a `kindle_mode.mjs` pass
+served under `/plainly/` (via `X-Forwarded-Prefix`) that checks the move and A+.
+
 ## 2026-11-30: Kindle hyphenation and line spacing, both apps
 
 The Kindle browser ignores CSS `hyphens: auto`, so the shared justified `.flow`

@@ -216,8 +216,8 @@ local function receive()
     if opcode == 1 then return assert(json.decode(payload)) end
 end
 local seq, current = 0, target.url
-local function call(method, params)
-    seq = seq + 1; local id, deadline = seq, socket.gettime() + 4
+local function call(method, params, seconds)
+    seq = seq + 1; local id, deadline = seq, socket.gettime() + (seconds or 4)
     send_frame(json.encode({id = id, method = method, params = params or {}}))
     while socket.gettime() < deadline do
         local message = receive()
@@ -268,7 +268,9 @@ local function update()
         -- before the first app document exists, not after its first paint.
         current = start_url
         print('Oasis first document: fullscreen viewport ready; opening app'); io.stdout:flush()
-        call('Page.navigate', {url = start_url})
+        -- Page.navigate answers only when the page commits; a first visit can
+        -- take longer than other commands on the device.
+        call('Page.navigate', {url = start_url}, 20)
         bootstrapping = false
     end
 end

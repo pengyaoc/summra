@@ -349,6 +349,7 @@ await page.goto(`${base}/`);
 check(await page.locator("html.kindle").count() === 1, "home is the Kindle library");
 check(await page.locator('script[src*="app.min.js"], script[src*="/app.js"]').count() === 0, "SPA bundle not loaded");
 check(await page.locator(".list li a").count() > 0, "library lists books");
+check(await page.locator("body").evaluate((e) => getComputedStyle(e).fontSize) === "40px", "library text is 2x (40px), as in Distill");
 await page.screenshot({ path: join(shots, "kindle_library.png") });
 
 // Book page
@@ -408,7 +409,7 @@ await page.click("#bigger");
 const pagesAfter = await page.locator("#menu-pos").innerText();
 check(pagesBefore !== pagesAfter, `A+ re-paginates (${pagesBefore} -> ${pagesAfter})`);
 check(await cancelsDrag(".menu-bottom"), "font adjustment keeps touch-drag protection");
-check((await ctx.cookies()).some((c) => c.name === "kfs" && c.value === "4"), "font size remembered");
+check((await ctx.cookies()).some((c) => c.name === "kfs" && c.value === "7"), "font size remembered");
 await page.click("#close");
 check(await page.locator("#menu.hidden").count() === 1, "close hides the menu");
 check(await cancelsDrag("#viewport"), "closing the font banners keeps touch-drag protection");
@@ -542,7 +543,7 @@ await enlargedPage.waitForTimeout(200);
 check(await enlargedPage.locator('#menu').evaluate(e => e.scrollTop > 0), 'overflowing settings scroll within their own panel');
 check(await enlargedPage.evaluate(() => window.pageYOffset === 0), 'settings scrolling does not pan the document');
 await enlargedPage.click('#bigger');
-check(await enlargedPage.locator('html.fs-4').count() === 1, 'font control remains reachable in short settings panel');
+check(await enlargedPage.locator('html.fs-7').count() === 1, 'font control remains reachable in short settings panel');
 await enlargedPage.click('#close');
 check(await enlargedPage.locator('#menu.hidden').count() === 1, 'close remains reachable after scrolling settings');
 await enlargedContext.close();
@@ -551,6 +552,29 @@ await enlargedContext.close();
 const desk = await browser.newPage();
 await desk.goto(`${base}/`);
 check(await desk.locator("html.kindle").count() === 0, "desktop browser keeps the normal site");
+
+// Text size is shared with Distill: saved at path / (both apps on one host), and an
+// older per-app cookie is moved there. Served under /plainly/ as on the live site.
+{
+  const host = new URL(base).hostname;
+  const sharedContext = await browser.newContext({ userAgent: KINDLE_UA, viewport: { width: 758, height: 950 },
+    extraHTTPHeaders: { 'X-Forwarded-Prefix': '/plainly' } });
+  // Strip the prefix as the proxy does, keeping the cookies the browser chose for /plainly/.
+  await sharedContext.route(/\/plainly\//, async (route) => {
+    const request = route.request();
+    route.fulfill({ response: await route.fetch({ url: request.url().replace('/plainly/', '/'), headers: await request.allHeaders() }) });
+  });
+  await sharedContext.addCookies([{ name: 'kfs', value: '3', domain: host, path: '/plainly/' }]);
+  const sp = await sharedContext.newPage();
+  const sizeCookies = async () => (await sharedContext.cookies()).filter((c) => c.name === 'kfs').map((c) => `${c.path}=${c.value}`).sort().join(' ');
+  await sp.goto(`${base}/plainly/books/${SLUG}/read?ch=1&text=plain`);
+  check(await sp.locator('html.fs-3').count() === 1, 'saved per-app size still applies');
+  check(await sizeCookies() === '/=3', `per-app size moves to the shared path (${await sizeCookies()})`);
+  await sp.mouse.click(379, 20);
+  await sp.click('#bigger');
+  check(await sizeCookies() === '/=4', `A+ saves the size at the shared path (${await sizeCookies()})`);
+  await sharedContext.close();
+}
 
 await browser.close();
 console.log(failures.length ? `\n${failures.length} FAILED` : "\nall checks passed");
