@@ -267,3 +267,26 @@ def test_kindle_feature_off_serves_web_and_404s_progress(app_env, monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(kindle_routes)
+
+
+def test_kindle_reader_hyphenates_english_for_justified_lines(app_env, sample_book, write_book):
+    # The Kindle browser ignores CSS hyphens, so justified lines open wide word gaps.
+    # Soft hyphens let long words break the way a Kindle book does.
+    client, db, _, _ = app_env
+    sample_book['parts'][0]['chapters'][0]['blocks'] = [
+        {'type': 'p', 'text': 'Shared civic responsibility & **accountability**.'},
+        {'type': 'image', 'src': 'images/cover.jpg', 'caption': 'Responsibility'}]
+    db.import_book(write_book(sample_book))
+    html = body(kget(client, '/books/my-book/read?ch=1'))
+    assert 're\u00adspon\u00adsi\u00adbil\u00adi\u00adty' in html
+    assert '<strong>ac\u00adcount\u00adabil\u00adi\u00adty</strong>' in html
+    assert 'class="reader-figure" data-i="1"><img src="images/cover.jpg"' in html  # tags untouched
+    assert '&amp;' in html and 'Shared civic' in html  # entities and short words untouched
+
+
+def test_kindle_reader_does_not_hyphenate_other_languages(app_env, sample_book, write_book):
+    client, db, _, _ = app_env
+    sample_book.update(slug='zh-book', lang='zh')
+    sample_book['parts'][0]['chapters'][0]['blocks'] = [{'type': 'p', 'text': '责任 responsibility'}]
+    db.import_book(write_book(sample_book))
+    assert '\u00ad' not in body(kget(client, '/books/zh-book/read?ch=1'))

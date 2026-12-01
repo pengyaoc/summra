@@ -2,6 +2,24 @@
 
 > Split out of `docs/ERD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+
+## 2026-11-30 — Kindle hyphenation and line spacing
+
+The Kindle browser ignores CSS `hyphens: auto`, so the shared justified `.flow`
+stretched word gaps on lines that could not fit the next long word.
+`shared/kindle/hyphenate.py` (`hyphenate_html(html, lang)`) inserts soft hyphens
+(U+00AD) into words of 5+ letters with `pyphen` (pinned in
+`distill/requirements.txt`; bare `en` maps to `en_US`). Tags and entities are
+left untouched. It returns the HTML unchanged when `pyphen` has no dictionary
+for the language (e.g. `zh`). `distill/kindle_routes.reader_page` applies it to
+each flow block with the book's `lang`. Progress quotes and character counts come
+from the blocks, not the flow, so they are unaffected. `distill_kindle.css` sets
+`html.kindle .flow { line-height: 1.7 }` over the shared per-size 1.5. Side
+margins stay at the shared `kindle.js` `GAP` (72px). Tests:
+`tests/distill/test_kindle.py` (hyphenated English, untouched tags/entities, no
+hyphens for `zh`) and `tests/e2e/distill.mjs` (Kindle line spacing >= 1.7, soft
+hyphens present for English).
+
 ## 2026-11-03 — GitHub and VM synchronization
 
 The research-table and Kindle startup/illustration changes, regression coverage,

@@ -1,5 +1,13 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-30: Kindle soft hyphens (`shared/kindle/hyphenate.py`)
+
+`hyphenate_html(html, lang)` inserts soft hyphens into the text of server-rendered
+Kindle HTML, because the Kindle browser ignores CSS `hyphens: auto`. It uses
+`pyphen` and leaves tags and entities alone. Only Distill calls it for now, so
+`pyphen` is in `distill/requirements.txt`; Plainly would need it in its own
+requirements before using it. Details: `docs/distill/ERD.md`.
+
 ## 2026-11-28: Shared website Kindle controller and browser adapters
 
 `shared/static/js/kindle.js` serves one ES5 `KindleReaderController` to both

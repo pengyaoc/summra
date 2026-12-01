@@ -2,6 +2,14 @@
 
 > Split out of `docs/PRD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+
+## 2026-11-30 — Kindle text reads like a Kindle book
+
+English Kindle pages hyphenate long words at line ends, the way a Kindle book
+does, so justified lines no longer open wide gaps between words. Lines are also
+spaced more openly (1.7 instead of 1.5) at every text size. Chinese text is
+unchanged apart from the spacing. Plainly's Kindle pages are unchanged.
+
 ## 2026-11-30 — Every summarized chapter has an image
 
 A book made by the book-summary skill shows at least one image in every

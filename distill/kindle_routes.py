@@ -13,6 +13,7 @@ from flask import Blueprint, request
 from distill.reader_config import DISTILL_READER
 from distill.routes import _card_for, _db, newest_first, reading_cards
 from shared.kindle import pages as kindle_pages
+from shared.kindle.hyphenate import hyphenate_html
 from shared.kindle.pages import (
     CONTENTS_PAGE_SIZE, READING_ON_HOME, account_user_id, cookie_path, font_family, font_size,
     not_found_page, page_number, paginate, register_kindle_pages, render_page, url,
@@ -150,7 +151,7 @@ def reader_page(slug):
     def chapter_url(i):
         return url(f'/books/{slug}/read', ch=ordinals[i]) if 0 <= i < len(chapters) else None
 
-    flow = [_kindle_block(b, i) for i, b in enumerate(chapter['blocks'])]
+    flow = [hyphenate_html(_kindle_block(b, i), book['lang']) for i, b in enumerate(chapter['blocks'])]
     return render_page(
         'reader.html',
         book=book, chapter={'chapter_number': ordinal, 'chapter_title': chapter['title']},

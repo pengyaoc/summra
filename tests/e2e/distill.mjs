@@ -494,6 +494,12 @@ try {
     const right = () => kp.locator('#right').innerText();
     const flowLeft = () => kp.evaluate(() => document.getElementById('flow').style.left);
     check(await kp.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), 'Kindle reader does not scroll');
+    // Kindle-book texture: open line spacing, and soft hyphens so justified lines do not gap.
+    const leading = await kp.evaluate(() => { const s = getComputedStyle(document.getElementById('flow')); return parseFloat(s.lineHeight) / parseFloat(s.fontSize); });
+    check(leading >= 1.69, `Kindle reader line spacing is open (${leading.toFixed(2)} >= 1.7)`);
+    if (await kp.evaluate(() => document.documentElement.lang.startsWith('en'))) {
+      check(await kp.evaluate(() => document.getElementById('flow').textContent.includes('­')), 'English Kindle text carries soft hyphens');
+    }
 
     // Every table row and figure sits in one column (one page), on a fresh layout.
     const split = await kp.evaluate(() => {
