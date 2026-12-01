@@ -83,3 +83,73 @@ def test_todo_cli_unknown_slug_exits_1(live, capsys):
     db, _ = live
     assert live_audio.main(['todo', '--db', str(db.db_path), '--book', 'nope']) == 1
     assert 'not live: nope' in capsys.readouterr().err
+
+
+def _row(db, chapter, data=b'opus-new', checksum=None):
+    key = db.media.put(data)
+    return {'chapter_id': chapter['id'], 'mode': 'summary', 'storage_key': key,
+            'text_checksum': checksum or spoken_checksum(spoken_units(chapter)), 'duration_ms': 1234,
+            'voice': 'say:system', 'engine': 'say', 'rate': None, 'timings': [[0, 10]]}
+
+
+def _audio_rows(db):
+    with sqlite3.connect(db.db_path) as conn:
+        return {r[0]: r[1:] for r in conn.execute(
+            'SELECT chapter_id, storage_key, deploy_key, text_checksum FROM chapter_audio')}
+
+
+def test_apply_upserts_rows_with_deploy_key(live):
+    db, book_id = live
+    chapter = db.get_chapters(book_id)[0]
+    row = _row(db, chapter)
+    result = live_audio.apply(db.db_path, db.media.root, [row])
+    assert result == {'applied': 1, 'skipped': []}
+    [audio] = [a for a in db.book_audio(book_id) if a['chapter_id'] == chapter['id']]
+    assert audio['storage_key'] == audio['deploy_key'] == row['storage_key']
+    assert audio['duration_ms'] == 1234 and audio['timings'] == [[0, 10]]
+
+
+def test_apply_skips_a_chapter_whose_text_changed(live):
+    db, book_id = live
+    chapter = db.get_chapters(book_id)[1]
+    row = _row(db, chapter, checksum='checksum-of-the-text-before-an-edit')
+    result = live_audio.apply(db.db_path, db.media.root, [row])
+    assert result == {'applied': 0, 'skipped': [[chapter['id'], 'summary']]}
+    assert chapter['id'] not in _audio_rows(db)
+
+
+def test_apply_skips_a_deleted_chapter(live):
+    db, book_id = live
+    row = {**_row(db, db.get_chapters(book_id)[0]), 'chapter_id': 999999}
+    assert live_audio.apply(db.db_path, db.media.root, [row]) == {'applied': 0, 'skipped': [[999999, 'summary']]}
+
+
+def test_apply_missing_media_writes_nothing(live):
+    db, book_id = live
+    first, second = db.get_chapters(book_id)[:2]
+    good = _row(db, first)
+    bad = {**_row(db, second), 'storage_key': 'f' * 64}
+    with pytest.raises(ValueError, match='media missing'):
+        live_audio.apply(db.db_path, db.media.root, [good, bad])
+    assert _audio_rows(db) == {}
+
+
+def test_apply_replaces_existing_audio_never_deletes_others(live):
+    db, book_id = live
+    first, second = db.get_chapters(book_id)[:2]
+    _save(db, first, checksum='old')
+    _save(db, second)
+    before_second = _audio_rows(db)[second['id']]
+    row = _row(db, first)
+    live_audio.apply(db.db_path, db.media.root, [row])
+    rows = _audio_rows(db)
+    assert rows[first['id']][0] == row['storage_key'] and rows[second['id']] == before_second
+
+
+def test_apply_cli_reads_stdin_prints_json(live, monkeypatch, capsys):
+    import io
+    db, book_id = live
+    row = _row(db, db.get_chapters(book_id)[0])
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps({'rows': [row]})))
+    assert live_audio.main(['apply', '--db', str(db.db_path), '--media-dir', str(db.media.root)]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == {'applied': 1, 'skipped': []}
