@@ -4,7 +4,7 @@
 
 ## 2026-11-30: CI green again: offline Gutenberg tests, rebuilt app.min.js
 
-- Status: committed and pushed to `main`; deployed with `deploy_code` (see below).
+- Status: live. CI passed on `450b949` (first green run since 2026-11-12). `deploy_code` moved the VM `52d705a` → `450b949` and restarted Distill and Plainly; the live Plainly `app.min.js` and the shared `kindle.js` match the committed files byte for byte, `/plainly/health` returns 200, Distill returns 302 to sign-in when signed out. This deploy also shipped the Kindle controller refactor (`b6670a4`) and the book-summary skill changes.
 - CI on `main` had been red since 2026-11-15 for two reasons:
   - Pytest (since 2026-11-26): 8 Plainly tests downloaded from gutenberg.org, which answers every request with "503 Temporarily Down for Maintenance". `test_two_level_toc` (5) fetched whole books; `TestGetGutenbergCoverUrl` (3) sent live `HEAD` requests. The code under test was fine: with the real texts the 5 tests pass unchanged.
   - "Verify app.min.js is up to date" (since 2026-11-15, then hidden because it runs after Pytest): `d17e956` (Listen resume/follow fixes) changed the bundled sources without rebuilding `app.min.js`, so production Plainly has been serving a bundle without those fixes. Local servers run in development mode and load `app.js`, so local e2e never saw it.
@@ -3814,8 +3814,8 @@ box limitation. Neither Kindle was contacted or updated; no website deployment,
 commit or push performed for this refactor.
 
 2026-11-30: moved from the main checkout to worktree `kindle-oasis` (branch
-`pengyaoc/kindle-oasis`), re-verified and committed/pushed to `main`; still not
-deployed. Re-verification there: `KINDLE_ADAPTERS_ONLY=1
+`pengyaoc/kindle-oasis`), re-verified and committed/pushed to `main`; deployed
+with `deploy_code` the same day (VM at `450b949`). Re-verification there: `KINDLE_ADAPTERS_ONLY=1
 KINDLE_ADAPTER_COMPARE_HEAD=1 node kindle_mode.mjs` 132 PASS; `node --check`
 on `kindle.js` ok; pytest 1,453 passed, 8 failed (the same 8 Plainly tests that
 fail on `main`); the 14 Plainly e2e scripts all exit 0 with no FAIL; `distill.mjs`
