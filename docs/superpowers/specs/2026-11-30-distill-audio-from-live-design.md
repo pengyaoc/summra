@@ -1,6 +1,6 @@
 # Distill audio recorded straight from the live site
 
-Date: 2026-11-30. Status: draft, awaiting the owner's approval.
+Date: 2026-11-30. Status: approved by the owner (2026-11-30).
 
 ## Intent
 
@@ -11,7 +11,9 @@ book (text and images) into the Mac's staging DB, records from that copy, then
 On 2026-11-30 that pull broke on image downloads, which blocked three books' audio.
 Recording needs none of the images and none of the staging bookkeeping.
 
-The owner chose: ask the VM over SSH what to record (approach A below).
+The owner's reason: the Mac's local DB is to be a test DB, and should no longer need to
+catch up with the live site. The owner chose: ask the VM over SSH what to record
+(approach A below).
 
 ## Goals
 
@@ -36,7 +38,8 @@ The owner chose: ask the VM over SSH what to record (approach A below).
 - Removing `pull_db` or `deploy_db`. `pull_db` is still how the Mac gets a live book for
   previews and tests; `deploy_db` stays for now (see "Left to the builder").
 - Changing voices, the voice-reference check, `render_chapter` or the Opus format.
-- Copying the new audio into the Mac's local DB.
+- Copying the new audio into the Mac's local DB. The owner confirmed that local previews of
+  books recorded this way may lack the Listen button: the local DB is a test DB.
 
 ## Anti-goals
 
