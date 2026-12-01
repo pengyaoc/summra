@@ -5,7 +5,7 @@
 
 ## 2026-11-30: Kindle hyphenation and line spacing shared with Plainly
 
-- Status: done locally, not committed or deployed. Deploy needs only `deploy_code` (`pyphen` is already in the VM's shared venv); it restarts both apps.
+- Status: live. Committed `9e8f36a` (pushed straight to `main`); `deploy_code` moved the VM `564716f` → `9e8f36a` and restarted Distill and Plainly (`pyphen` was already in the shared venv). Live checks: Distill's *Justice* Kindle chapter 2 serves 313 soft hyphens and Plainly's *A Christmas Carol* Kindle chapter 1 serves 1,762; the served `kindle.css` has line-height 1.7 at all 10 sizes; Distill returns 401 when signed out and Plainly `/health` returns 200. Physical Kindle check is pending.
 - Owner asked for the Distill Kindle fix (`564716f`, entry below) in Plainly's Kindle reader too, as code both apps share.
 - Hyphenation moved from `distill/kindle_routes.py` into the shared reader template: `shared/web.install_shared_ui` registers `hyphenate_html` as the `kindle_hyphens` filter, and `shared/templates/shared/kindle/reader_base.html` wraps `flow_body` in it with the page's `lang` block. Line-height 1.7 moved from `distill_kindle.css` into every size in `shared/static/css/kindle.css` (Plainly was 1.5/1.55). `pyphen` added to `plainly/requirements.txt` and `deploy/plainly/requirements-prod.txt`; the VM's shared venv already has it.
 - Tests first (red, then green): `test_reader_hyphenates_english_for_justified_lines` in `tests/plainly/test_kindle_mode.py`; line-spacing and soft-hyphen checks in `tests/e2e/kindle_mode.mjs`. Test change flagged: that file's `body()` helper now strips soft hyphens, because three content tests match whole words ("Ishmael", "Entering") that now carry them.
