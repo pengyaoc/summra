@@ -59,6 +59,30 @@ MODE=record  BASE_URL=http://localhost:5002 node reader_style_snapshot.mjs
 MODE=compare BASE_URL=http://localhost:5002 node reader_style_snapshot.mjs
 ```
 
+### Shared Kindle browser-adapter contract
+
+No Flask server, database, login or physical Kindle is needed. All fixture URLs
+are intercepted locally; the test loads the actual shared reader JS/CSS and
+startup head script. Install Playwright Chromium **and WebKit**, then run from
+the repository root:
+
+```sh
+(cd tests/e2e && npx playwright install chromium webkit)
+KINDLE_ADAPTERS_ONLY=1 node tests/e2e/kindle_mode.mjs
+# Before committing a behavior-preserving refactor, compare with current HEAD:
+KINDLE_ADAPTERS_ONLY=1 KINDLE_ADAPTER_COMPARE_HEAD=1 node tests/e2e/kindle_mode.mjs
+```
+
+Both engines run the same contract for the Mesquite 1072×1448 legacy profile
+and Chromium/Oasis 1264×1680 profile, including image readiness/painting, one
+reveal at the configured font size, page turns, font controls, cookie reload,
+paragraph retention, resize,
+native-window fullscreen transitions, end anchors and reader exit. Compare mode
+also requires exact before/after layout and paging snapshots. Screenshots are
+`screenshots/kindle_adapter_*.png`. This exercises browser profiles in modern
+test engines, not actual WebKit 531, native compositor scaling or e-ink painting.
+It never installs or changes anything on a Kindle.
+
 ### Plainly e2e set
 
 Run these (each `node <name>.mjs` with `BASE_URL` set to your Plainly server)

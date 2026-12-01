@@ -9,7 +9,7 @@
  * ES5 only (the older Kindle browser is WebKit 531 / Safari 4): no let/const,
  * arrow functions, the class-list API or Function.prototype.bind.
  */
-(function () {
+(function KindleReaderController() {
   var doc = document.documentElement;
   var body = document.body;
   var viewport = document.getElementById('viewport');
@@ -51,52 +51,108 @@
   var starts = [];    // page each paragraph starts on
   var ends = [];      // page each paragraph ends on
   var ready = false;
-  var nativePW3 = false;
-  var shell = null;
   var geometry = '';
-  var illustrations = [];
-
-  function prepareIllustrations() {
-    var images = flow.getElementsByTagName('img');
-    if (!images.length) return;
-    var layer = document.createElement('div');
-    layer.id = 'kindle-illustrations';
-    layer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none';
-    for (var i = 0; i < images.length; i++) {
-      if (!images[i].complete || !images[i].naturalWidth) continue;
-      // PW3 WebKit clips replaced-image painting inside multicolumn flow
-      // after relayout. Keep the original footprint, but paint a cached copy
-      // in an unfragmented layer belonging to the same clipped viewport.
-      var copy = images[i].cloneNode(false);
-      copy.removeAttribute('id');
-      copy.removeAttribute('data-i');
-      copy.setAttribute('aria-hidden', 'true');
-      copy.style.cssText = 'position:absolute;display:none;margin:0;max-width:none;max-height:none';
-      images[i].style.visibility = 'hidden';
-      layer.appendChild(copy);
-      illustrations.push({source: images[i], copy: copy});
-    }
-    viewport.appendChild(layer);
+  // Both browsers use the controller below for pagination, fonts, input,
+  // saved positions and reveal timing. Adapters own browser-specific DOM work.
+  function createChromiumAdapter() {
+    function unchanged() {}
+    return {
+      prepare: function (done) { done(false); },
+      resize: unchanged,
+      paint: unchanged,
+      observe: unchanged
+    };
   }
 
-  function positionIllustrations() {
-    if (!illustrations.length) return;
-    var view = viewport.getBoundingClientRect();
-    for (var i = 0; i < illustrations.length; i++) {
-      var image = illustrations[i].source;
-      var copy = illustrations[i].copy;
-      var rect = image.getBoundingClientRect();
-      if (rect.right <= view.left || rect.left >= view.right || rect.bottom <= view.top || rect.top >= view.bottom) {
-        copy.style.display = 'none';
-        continue;
+  function createMesquiteAdapter() {
+    var shell = null;
+    var illustrations = [];
+    function prepareIllustrations() {
+      var images = flow.getElementsByTagName('img');
+      if (!images.length) return;
+      var layer = document.createElement('div');
+      layer.id = 'kindle-illustrations';
+      layer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none';
+      for (var i = 0; i < images.length; i++) {
+        if (!images[i].complete || !images[i].naturalWidth) continue;
+        // PW3 WebKit clips replaced-image painting inside multicolumn flow
+        // after relayout. Keep the original footprint, but paint a cached copy
+        // in an unfragmented layer belonging to the same clipped viewport.
+        var copy = images[i].cloneNode(false);
+        copy.removeAttribute('id');
+        copy.removeAttribute('data-i');
+        copy.setAttribute('aria-hidden', 'true');
+        copy.style.cssText = 'position:absolute;display:none;margin:0;max-width:none;max-height:none';
+        images[i].style.visibility = 'hidden';
+        layer.appendChild(copy);
+        illustrations.push({source: images[i], copy: copy});
       }
-      copy.style.left = (rect.left - view.left) + 'px';
-      copy.style.top = (rect.top - view.top) + 'px';
-      copy.style.width = image.style.width;
-      copy.style.height = image.style.height;
-      copy.style.display = 'block';
+      viewport.appendChild(layer);
     }
+
+    function positionIllustrations() {
+      if (!illustrations.length) return;
+      var view = viewport.getBoundingClientRect();
+      for (var i = 0; i < illustrations.length; i++) {
+        var image = illustrations[i].source;
+        var copy = illustrations[i].copy;
+        var rect = image.getBoundingClientRect();
+        if (rect.right <= view.left || rect.left >= view.right || rect.bottom <= view.top || rect.top >= view.bottom) {
+          copy.style.display = 'none';
+          continue;
+        }
+        copy.style.left = (rect.left - view.left) + 'px';
+        copy.style.top = (rect.top - view.top) + 'px';
+        copy.style.width = image.style.width;
+        copy.style.height = image.style.height;
+        copy.style.display = 'block';
+      }
+    }
+
+    return {
+      prepare: function (done) {
+        // Keep the physically verified initialization order and inline styles.
+        shell = document.createElement('div');
+        shell.id = 'reader-shell';
+        shell.style.cssText = 'position:relative;width:100%;height:1279px;overflow:scroll';
+        var parts = [head, viewport, foot, menu];
+        for (var n = 0; n < parts.length; n++) shell.appendChild(parts[n]);
+        body.appendChild(shell);
+        body.style.cssText = 'position:relative;top:0;left:0;right:auto;bottom:auto;width:104%;height:1260px;overflow:hidden';
+        addClass(doc, 'native-pw3');
+        prepareIllustrations();
+        setTimeout(function () { done(true); }, 200);
+      },
+      resize: function () {
+        if (!shell) return;
+        // Only outerHeight reports the reclaimed native chrome on this build.
+        var extraHeight = window.outerHeight === screen.height ? 216 : 0;
+        body.style.height = (1260 + extraHeight) + 'px';
+        shell.style.height = (1279 + extraHeight) + 'px';
+      },
+      paint: positionIllustrations,
+      observe: function (changed) {
+        // This browser can omit DOM resize events when native bars change.
+        var outerHeight = window.outerHeight;
+        setInterval(function () {
+          if (window.outerHeight === outerHeight) return;
+          var leavingFullscreen = outerHeight === screen.height && window.outerHeight !== screen.height;
+          outerHeight = window.outerHeight;
+          changed(leavingFullscreen);
+        }, 1000);
+      }
+    };
   }
+
+  function selectBrowserAdapter() {
+    // Preserve the existing narrow, physically tested WebKit compatibility
+    // profile. Modern DOM browsers, including the Oasis, use the default path.
+    var mesquite = !('ontouchstart' in window) && /AppleWebKit\/53[1-4]\./.test(navigator.userAgent) &&
+      window.screen && screen.width === 1072 && screen.height === 1448 && doc.clientWidth < doc.clientHeight;
+    return mesquite ? createMesquiteAdapter() : createChromiumAdapter();
+  }
+
+  var adapter = createChromiumAdapter();
 
   addClass(doc, 'js');
 
@@ -168,13 +224,7 @@
   }
 
   function layout() {
-    // PW3 fullscreen removes 216px of chrome. Only outerHeight reflects
-    // this change: innerHeight/clientHeight remain1268px on this firmware.
-    if (nativePW3 && shell) {
-      var extraHeight = window.outerHeight === screen.height ? 216 : 0;
-      body.style.height = (1260 + extraHeight) + 'px';
-      shell.style.height = (1279 + extraHeight) + 'px';
-    }
+    adapter.resize();
     viewport.style.top = head.offsetHeight + 'px';
     viewport.style.bottom = foot.offsetHeight + 'px';
     viewport.style.height = '';
@@ -256,7 +306,7 @@
     page = Math.max(0, Math.min(pages - 1, n));
     if (rows) flow.style.top = (-page * step) + 'px';
     else flow.style.left = (-page * step) + 'px';
-    positionIllustrations();
+    adapter.paint();
     var done = pages > 1 ? page / (pages - 1) : 1;
     var chars = num('chars');
     var pct = Math.floor(100 * (num('before') + chars * done) / Math.max(1, num('total')));
@@ -430,16 +480,26 @@
     return true;
   };
 
+  function refreshLayout(reload) {
+    var at = currentParagraph();
+    if (reload) {
+      // A legacy native pan offset needs a fresh document; keep the paragraph.
+      window.location.replace('#p=' + at);
+      window.location.reload();
+      return;
+    }
+    layout();
+    show(pageOfParagraph(at));
+    geometry = windowGeometry();
+  }
+
   var resizeTimer = null;
   window.onresize = function () {
     if (!ready) return;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       if (geometry === windowGeometry()) return;
-      var at = currentParagraph();
-      layout();
-      show(pageOfParagraph(at));
-      geometry = windowGeometry();
+      refreshLayout(false);
     }, 200);
   };
 
@@ -459,44 +519,12 @@
       removeClass(doc, 'reader-loading');
     }
 
-    // PW3 native panning ignores DOM touch/scroll controls. Install its scroll
-    // surface after initial pagination, with explicit styles as verified on-device.
-    nativePW3 = !('ontouchstart' in window) && /AppleWebKit\/53[1-4]\./.test(navigator.userAgent) &&
-      window.screen && screen.width === 1072 && screen.height === 1448 && doc.clientWidth < doc.clientHeight;
-    if (nativePW3) {
-      shell = document.createElement('div');
-      shell.id = 'reader-shell';
-      shell.style.cssText = 'position:relative;width:100%;height:1279px;overflow:scroll';
-      var parts = [head, viewport, foot, menu];
-      for (var n = 0; n < parts.length; n++) shell.appendChild(parts[n]);
-      body.appendChild(shell);
-      body.style.cssText = 'position:relative;top:0;left:0;right:auto;bottom:auto;width:104%;height:1260px;overflow:hidden';
-      addClass(doc, 'native-pw3');
-      prepareIllustrations();
-      setTimeout(function () {
-        layout();
-        reveal();
-      }, 200);
-      // Native chrome changes outerHeight without changing innerHeight. Some
-      // builds omit the DOM resize event, so only reflow when this value changes.
-      var nativeOuterHeight = window.outerHeight;
-      setInterval(function () {
-        if (window.outerHeight === nativeOuterHeight) return;
-        var leavingFullscreen = nativeOuterHeight === screen.height && window.outerHeight !== screen.height;
-        nativeOuterHeight = window.outerHeight;
-        var at = currentParagraph();
-        if (leavingFullscreen) {
-          // Reintroducing native chrome retains a pan offset outside the DOM.
-          // A fresh page clears it; retain the paragraph without a history entry.
-          window.location.replace('#p=' + at);
-          window.location.reload();
-          return;
-        }
-        layout();
-        show(pageOfParagraph(at));
-        geometry = windowGeometry();
-      }, 1000);
-    } else reveal();
+    adapter = selectBrowserAdapter();
+    adapter.prepare(function (needsLayout) {
+      if (needsLayout) layout();
+      reveal();
+    });
+    adapter.observe(refreshLayout);
   }
 
   // Images have no final intrinsic size until their request finishes. Never

@@ -1,5 +1,27 @@
 # Shared platform — Product Requirements
 
+## 2026-11-28: One website reader for both Kindles
+
+Both Kindles have the same reading requirements: saved font and size, pagination,
+page-turn input, illustrations, reading position and a settled first reveal.
+Maintain one controller for those behaviors. Browser adapters contain only the
+existing geometry/painting workarounds required by the two browser engines.
+Preserve the older Kindle's measured native behavior and the Oasis's normal DOM
+behavior; this refactor introduces no visible feature or settings changes.
+
+Reader updates are delivered by the website when Distill is reopened/refreshed
+after deployment. No reinstall, SSH session or per-device app update is required
+for this refactor. Existing native fullscreen/header controls and first-document
+scale calibration continue to use the installed launchers unchanged. Each
+browser keeps its font preferences; existing account progress sync is preserved.
+
+Acceptance uses the same scenarios for both profiles: delayed-image startup and
+one reveal at the configured font size, image/caption fitting and painting, forward/back page turns, font
+controls, saved font/place reload, resize, fullscreen entry/exit, end anchors and
+reader exit. Compare resulting layout and paging with the pre-refactor code.
+Browser emulation is distinct from physical Kindle verification. This change is
+local only until the website is deployed; neither Kindle has been updated.
+
 ## 2026-11-27: Correct size on the first Oasis page
 
 Distill must first show its content at the configured size, without an initial

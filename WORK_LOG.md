@@ -3772,3 +3772,42 @@ first-load fix, its regressions, device README, shared ERD/PRD and this work-log
 section; unrelated publication notes and edited photos are excluded. This
 publication performs no additional device installation or website deployment;
 the other Kindle remains unchanged.
+
+
+## 2026-11-28 — Website Kindle controller refactor
+
+Owner requested one shared controller with two browser adapters, identical tests,
+existing behavior preserved and documentation updated; clarified that the website
+must deliver this without installing updates on either Kindle. Refactored only
+`shared/static/js/kindle.js`: the shared controller retains font/pagination/input,
+progress, anchors, resize and reveal logic; Mesquite owns its existing measured
+shell, projected illustration paint and outer-height observer; Chromium uses the
+standard DOM path. Selection predicate, compatibility constants and initialization
+order remain unchanged. No CSS, templates, routes, native launcher/device files,
+preference formats or schemas changed. Shared ERD/PRD and browser-test README
+updated. No source files added.
+
+Added an offline two-profile contract to the existing Kindle browser harness,
+running the same scenarios under Chromium and WebKit with optional exact HEAD
+snapshot comparison. Final validation: 132 browser assertions pass across both profiles, both engines
+and HEAD/working sources, including configured font size at first reveal. All
+four before/after layout/paging snapshot comparisons match exactly. Initial
+Chromium/Mesquite and WebKit/Chromium screenshots inspected. Shared + Plainly
+Python suite: 274 passed; isolated Distill Kindle suite: 22 passed. Combined
+shared/Distill/Plainly invocation has 9 route/progress failures (287 passed);
+repeating it with `Path.read_text` returning HEAD's reader JS reproduces the
+same 9 failures, confirming a pre-existing combined-run issue outside this JS
+refactor. Both isolated suites pass; no backend/test-fixture changes made.
+Node syntax, ES5 compatibility test and diff whitespace pass. Fixture screen
+metrics stay fixed while viewport changes; fixture paragraphs are short so
+anchor retention checks do not depend on the existing long-paragraph bounding
+box limitation. Neither Kindle was contacted or updated; no website deployment,
+commit or push performed for this refactor.
+
+2026-11-30: moved from the main checkout to worktree `kindle-oasis` (branch
+`pengyaoc/kindle-oasis`), re-verified and committed/pushed to `main`; still not
+deployed. Re-verification there: `KINDLE_ADAPTERS_ONLY=1
+KINDLE_ADAPTER_COMPARE_HEAD=1 node kindle_mode.mjs` 132 PASS; `node --check`
+on `kindle.js` ok; pytest 1,453 passed, 8 failed (the same 8 Plainly tests that
+fail on `main`); the 14 Plainly e2e scripts all exit 0 with no FAIL; `distill.mjs`
+passed. Physical Kindle checks are still pending.

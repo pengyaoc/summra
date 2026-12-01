@@ -1,5 +1,45 @@
 # Shared platform — Engineering Reference
 
+## 2026-11-28: Shared website Kindle controller and browser adapters
+
+`shared/static/js/kindle.js` serves one ES5 `KindleReaderController` to both
+Kindles (and both apps). It owns pagination, paragraph anchors, font controls,
+input, cookies/progress sync, resize debouncing, image readiness and the final
+reveal. Browser DOM differences sit behind four adapter operations:
+`prepare(done)`, `resize()`, `paint()` and `observe(changed)`.
+
+- Mesquite retains the existing measured shell/body styles, initialization
+  sequence and 200ms second layout, illustration painting outside columns,
+  outer-height polling, 216px fullscreen correction and paragraph-preserving
+  reload on fullscreen exit.
+- Chromium uses standard DOM geometry and image painting. Its adapter needs no
+  additional shell or polling; this is also the fallback for other browsers.
+
+Selection happens once after the initial normal layout. The legacy match is
+unchanged: no touch API, WebKit 531–534, 1072×1448 screen and portrait document.
+The shared controller retains paragraph recovery and reveal ownership even when
+an adapter requests a layout or fullscreen-exit reload. Compatibility constants
+remain inside the Mesquite adapter; there are no device addresses or new
+per-device configuration files. Existing app-path font/position cookies remain
+browser-local; account progress sync retains its existing behavior and format.
+No schema, route, template, CSS or user-setting changes.
+
+These adapters are website code, downloaded with the reader. Deploy the website
+and reopen/refresh Distill to receive them; no Kindle app installation is needed.
+The installed native launchers still own X11/browser-header hiding and Chromium
+compositor calibration (including the first-document fix) and are unchanged.
+
+`KINDLE_ADAPTERS_ONLY=1 node tests/e2e/kindle_mode.mjs` runs an identical offline
+behavioral contract for both reported profiles in Chromium and WebKit. Optional
+`KINDLE_ADAPTER_COMPARE_HEAD=1` compares layout/paging snapshots against the
+committed reader. This emulates profile selection and DOM behavior; it does not
+replace physical legacy WebKit, touch, e-ink or native-launcher acceptance tests.
+Validation: 132 browser assertions pass, with exact HEAD/working layout and
+paging matches for both profiles in both test engines. Shared/Plainly Python
+checks (274) and isolated Distill Kindle checks (22) pass; the combined-run
+baseline issue is documented in WORK_LOG.md. Local refactor only; website
+deployment and physical revalidation are pending.
+
 ## 2026-11-27: Oasis first-document sizing
 
 The Chromium launch path first opens the existing public 32px app-branding

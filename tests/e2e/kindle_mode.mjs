@@ -6,7 +6,8 @@
 // Screenshots land in ./screenshots/kindle_*.png.
 
 import { chromium, webkit } from "playwright";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -27,6 +28,162 @@ const check = (ok, label) => {
 };
 
 const browser = await chromium.launch({ headless: !process.env.HEADED });
+
+// Offline behavioral contract: both reported browser profiles run identical
+// reading scenarios against the actual shared JS/CSS. No account/database or
+// Kindle installation is touched. Optional HEAD comparison guards refactors.
+async function checkReaderAdapters(engine, engineName) {
+  const root = join(here, '../..');
+  const current = await readFile(join(root, 'shared/static/js/kindle.js'), 'utf8');
+  const css = await readFile(join(root, 'shared/static/css/kindle.css'), 'utf8') +
+    await readFile(join(root, 'distill/static/css/distill_kindle.css'), 'utf8');
+  const template = await readFile(join(root, 'shared/templates/shared/kindle/reader_base.html'), 'utf8');
+  const loading = template.match(/{% block head_start %}([\s\S]*?){% endblock %}/)[1];
+  const versions = process.env.KINDLE_ADAPTER_COMPARE_HEAD
+    ? [['HEAD', execFileSync('git', ['show', 'HEAD:shared/static/js/kindle.js'], {cwd:root, encoding:'utf8'})], ['working', current]]
+    : [['working', current]];
+  const profiles = [
+    {name:'mesquite', viewport:{width:1072,height:1268}, screen:{width:1072,height:1448}},
+    {name:'chromium', viewport:{width:1264,height:1680}, screen:{width:1264,height:1680}},
+  ];
+  for (const profile of profiles) {
+    let reference;
+    for (const [version, source] of versions) {
+      const label = `${engineName}/${profile.name}/${version}`;
+      const context = await engine.newContext({userAgent:KINDLE_UA, viewport:profile.viewport,
+        screen:profile.screen, hasTouch:false});
+      await context.addInitScript(({height, screen}) => {
+        Object.defineProperty(window.screen, 'width', {configurable:true, value:screen.width});
+        Object.defineProperty(window.screen, 'height', {configurable:true, value:screen.height});
+        Object.defineProperty(window, 'outerHeight', {configurable:true, writable:true, value:height});
+        window.__readerReveals = 0;
+        new MutationObserver(records => {
+          for (const record of records) {
+            if (record.target === document.documentElement && /reader-loading/.test(record.oldValue || '')
+                && !/reader-loading/.test(document.documentElement.className)) {
+              window.__readerReveals++;
+              window.__readerRevealFont=getComputedStyle(document.getElementById('flow')).fontSize;
+            }
+          }
+        }).observe(document, {subtree:true, attributes:true, attributeOldValue:true, attributeFilter:['class']});
+      }, {height:profile.viewport.height, screen:profile.screen});
+      let releaseImage, imageRequested;
+      const imageGate = new Promise(resolve => {releaseImage=resolve;});
+      const requested = new Promise(resolve => {imageRequested=resolve;});
+      await context.route('https://kindle.test/**', async route => {
+        const request = route.request(), url = new URL(request.url());
+        if (url.pathname.endsWith('/kindle.js')) return route.fulfill({contentType:'text/javascript',body:source});
+        if (url.pathname.endsWith('/kindle.css')) return route.fulfill({contentType:'text/css',body:css});
+        if (url.pathname.endsWith('/figure.svg')) {
+          imageRequested(); await imageGate;
+          return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="640" height="240"><rect width="640" height="240" fill="black"/></svg>'});
+        }
+        if (url.pathname === '/favicon.ico') return route.fulfill({status:204});
+        if (url.pathname === '/library') return route.fulfill({contentType:'text/html; charset=utf-8',body:
+          '<html><body style="height:3000px">Library<script src="/kindle.js"></script></body></html>'});
+        const cookies = Object.fromEntries((await context.cookies(url.toString())).map(c => [c.name,c.value]));
+        const size = Number(cookies.kfs || 6), font = cookies.kff || 'song';
+        const start = (cookies.kpos_901 || '1.0').split('.')[1];
+        const paragraphs = Array.from({length:44}, (_, i) => `<p data-i="${i+2}">Paragraph ${i+2}. ${'The reader keeps every paragraph and turns pages while keeping a stable place. '.repeat(2)}</p>`).join('');
+        return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html class="kindle reading fs-${size} font-${font}"><head>${loading}<link rel="stylesheet" href="/kindle.css"></head>
+          <body class="reader" data-font-size-max="10" data-font-size-default="6" data-book="901" data-slug="contract" data-ch="1" data-text="summary" data-start="${start}" data-before="0" data-chars="16000" data-total="16000" data-cookie-path="/">
+          <div id="head" class="runhead">Shared reader contract</div><div id="viewport"><div id="flow" class="flow"><h1 class="chapter-title">One reader</h1>
+          <p data-i="0">${'Reading should retain the same text and place on both browsers. '.repeat(4)}</p>
+          <figure data-i="1"><img src="/figure.svg"><figcaption>Complete illustration and caption.</figcaption></figure>${paragraphs}
+          <div id="chapter-end" class="chapter-end"><p class="end-mark">The End</p></div></div></div>
+          <div id="foot" class="runfoot"><span id="left"></span><span id="right"></span></div>
+          <div id="menu" class="menu hidden"><div class="menu-top"><a class="btn" href="/library">Library</a><span id="close" class="btn">Close</span></div><div class="menu-bottom">
+          <div class="row"><span id="smaller" class="btn">A−</span><span id="bigger" class="btn">A+</span><span id="font-size-status"></span></div>
+          <div class="row">${['system','song','hei'].map(f => `<span id="font-${f}" data-reading-font="${f}" class="btn${font===f?' on':''}">${f}</span>`).join('')}</div><p id="menu-pos"></p></div></div>
+          <script src="/kindle.js"></script></body></html>`});
+      });
+      const pg = await context.newPage(), errors = [], snapshots = {};
+      pg.on('pageerror', e => errors.push(e.message));
+      const ready = () => pg.waitForFunction(() => !/reader-loading/.test(document.documentElement.className));
+      const inspect = () => pg.evaluate(() => {
+        const ids = ['viewport','flow','head','foot'];
+        return {classes:document.documentElement.className, body:document.body.style.cssText,
+          boxes:ids.map(id => {const e=document.getElementById(id),r=e.getBoundingClientRect();return [id,r.x,r.y,r.width,r.height,e.style.cssText];}),
+          position:document.getElementById('menu-pos').textContent,
+          font:getComputedStyle(document.getElementById('flow')).fontSize,
+          shell:document.getElementById('reader-shell')?.style.cssText || null};
+      });
+      const at = async () => (await context.cookies()).find(c => c.name==='kpos_901').value.split('.')[1];
+      const visible = index => pg.evaluate(index => {
+        const e=document.querySelector(`#flow [data-i="${index}"]`),v=document.getElementById('viewport').getBoundingClientRect();
+        return [...e.getClientRects()].some(r => r.right>v.left && r.left<v.right && r.bottom>v.top && r.top<v.bottom);
+      }, index);
+      await pg.goto('https://kindle.test/books/contract/read', {waitUntil:'domcontentloaded'});
+      await requested;
+      check(await pg.locator('body').evaluate(e => getComputedStyle(e).visibility === 'hidden'), `${label}: content waits for image readiness`);
+      releaseImage(); await ready();
+      snapshots.initial = await inspect();
+      check((await pg.locator('html.native-pw3').count() > 0) === (profile.name==='mesquite'), `${label}: correct adapter selected`);
+      check(await pg.evaluate(() => window.__readerReveals) === 1, `${label}: exactly one settled reveal`);
+      check(await pg.evaluate(() => window.__readerRevealFont)==='36px', `${label}: first reveal uses the configured font size`);
+      check(await pg.locator('#flow img').evaluate(e => e.complete && e.naturalWidth>0 && e.parentElement.offsetHeight<=document.getElementById('viewport').clientHeight), `${label}: complete image/caption fits page`);
+      check(await pg.evaluate(() => {
+        const source=document.querySelector('#flow img');
+        const painted=document.querySelector('#kindle-illustrations img') || source;
+        const a=source.getBoundingClientRect(), b=painted.getBoundingClientRect();
+        return getComputedStyle(painted).visibility==='visible' && getComputedStyle(painted).display!=='none'
+          && Math.abs(a.left-b.left)<1 && Math.abs(a.top-b.top)<1
+          && Math.abs(a.width-b.width)<1 && Math.abs(a.height-b.height)<1;
+      }), `${label}: illustration paints at its reserved footprint`);
+      await pg.screenshot({path:join(shots, `kindle_adapter_${engineName}_${profile.name}_${version}_initial.png`)});
+      await pg.keyboard.press('ArrowRight');
+      check(await pg.locator('#flow').evaluate(e => parseFloat(e.style.left)<0), `${label}: forward page turn`);
+      await pg.keyboard.press('ArrowLeft');
+      check(await pg.locator('#flow').evaluate(e => parseFloat(e.style.left)===0), `${label}: backward page turn`);
+      await pg.keyboard.press('ArrowRight'); const anchor = await at();
+      await pg.mouse.click(profile.viewport.width/2, 30);
+      await pg.locator('#bigger').click(); await pg.locator('#font-hei').click(); await pg.locator('#close').click();
+      const retained = await visible(anchor);
+      check(retained, `${label}: font controls retain the current paragraph`);
+      snapshots.settings = await inspect();
+      const saved = await at();
+      await pg.reload(); await ready();
+      check(await pg.locator('html.fs-7.font-hei').count()===1 && await visible(saved), `${label}: font and saved place survive reload`);
+      snapshots.reload = await inspect();
+      await pg.setViewportSize({width:profile.viewport.width,height:profile.viewport.height-120});
+      await pg.waitForTimeout(300);
+      check(await visible(saved), `${label}: resize preserves reading position`);
+      await pg.setViewportSize(profile.viewport); await pg.waitForTimeout(300);
+      snapshots.resize = await inspect();
+      // The same native-window transitions exercise both adapters: Mesquite
+      // must reclaim its measured chrome height, Chromium leaves DOM sizing alone.
+      await pg.evaluate(height => {window.outerHeight=height;}, profile.screen.height);
+      await pg.waitForTimeout(1200);
+      check(await pg.locator('body').evaluate(e => e.clientHeight) ===
+        (profile.name==='mesquite' ? 1476 : profile.viewport.height), `${label}: fullscreen geometry retained`);
+      snapshots.fullscreen = await inspect();
+      const exit = profile.name==='mesquite' ? pg.waitForEvent('domcontentloaded') : pg.waitForTimeout(1200);
+      await pg.evaluate(height => {window.outerHeight=height;}, profile.viewport.height-36);
+      await exit; await ready();
+      check(await pg.locator('body').evaluate(e => e.clientHeight) ===
+        (profile.name==='mesquite' ? 1260 : profile.viewport.height), `${label}: fullscreen exit geometry retained`);
+      snapshots.exit = await inspect();
+      await pg.goto('https://kindle.test/books/contract/read#end'); await pg.reload(); await ready();
+      check(await pg.locator('#left').innerText()==='End of chapter', `${label}: end anchor applies before reveal`);
+      snapshots.end = await inspect();
+      await pg.screenshot({path:join(shots, `kindle_adapter_${engineName}_${profile.name}_${version}.png`)});
+      await pg.goto('https://kindle.test/library');
+      check(await pg.locator('html.js').count()===0, `${label}: leaving reader does not lock the library`);
+      check(errors.length===0, `${label}: no script errors (${errors.join(' | ')})`);
+      if (version==='HEAD') reference=snapshots;
+      else if (reference) check(JSON.stringify(snapshots)===JSON.stringify(reference), `${label}: layout/paging snapshots match HEAD exactly`);
+      await context.close();
+    }
+  }
+}
+if (process.env.KINDLE_ADAPTERS_ONLY) {
+  await checkReaderAdapters(browser, 'chromium');
+  const wk = await webkit.launch({headless:true});
+  await checkReaderAdapters(wk, 'webkit');
+  await wk.close(); await browser.close();
+  console.log(failures.length ? `${failures.length} FAILED` : 'all adapter contracts passed');
+  process.exit(failures.length ? 1 : 0);
+}
 
 // Standalone Distill image/startup regression:
 // BASE_URL=http://localhost:5003 KINDLE_SLUG=atomic-habits KINDLE_IMAGES_ONLY=1 node kindle_mode.mjs
