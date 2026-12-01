@@ -3,6 +3,16 @@
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
 
+## 2026-11-30: Distill audio catch-up; pull_db fixed for image downloads
+
+- Status: done. `make_audio --app distill --all --jobs 4 --deploy` recorded all 30 chapters and deployed them (exit 0). A follow-up `deploy_db` (nothing to send, full check): integrity ok, 2,262 audio rows match, 2,258 media files present. A library-wide dry run now shows 0 chapters to render. The `pull_db` fix is committed on `pengyaoc/audio-catchup`; the VM needs no `deploy_code`, since `pull_db` runs only on the Mac.
+- Owner: find Distill books without audio, record them on this Mac and publish to the site.
+- `pull_db` failed every time it needed images: `media archive: SHA256 mismatch after download; local DB unchanged`. Cause: on the VM, `media_transfer pack` prints `Packed media objects: N` before `sha256sum` runs, and `_download` compared the first word of the output ("Packed") with the hash. The snapshot download passed only because `db_patch snapshot` prints nothing. Fix: `_download` reads the hash from the last line of the output.
+- Test first: `FakeVM` in `tests/distill/test_pull_db.py` now prints what the real VM prints for `pack` (pack's own output, then the hash). This turned `test_a_book_published_on_the_vm_arrives_with_its_images` and `test_a_fresh_machine_with_no_db_gets_the_whole_live_catalog` red with the same error seen live; both are green after the fix. `test_snapshot_hash_mismatch_changes_nothing_and_cleans_up` still catches a corrupt download. `tests/distill`: 391 passed.
+- After the fix, the pull fetched 53 rows and 20 images. Live books without audio: `justice-whats-the-right-thing-to-do` (12 chapters), `order-without-design` (10), `what-money-cant-buy` (8); about 2.3 h of audio.
+- Worktree note: the shared venv's editable install maps `distill`/`shared`/`plainly` to the main checkout, and `tests/distill/` (a package) shadows `distill` once pytest puts `tests/` on `sys.path`. To test worktree code, a scratch `sitecustomize.py` on `PYTHONPATH` rewrote the editable finder's `MAPPING` to the worktree. `python -m` scripts run from the worktree root already import worktree code.
+
+
 ## 2026-11-30: Kindle contents page at the home screen's size (both apps)
 
 - Status: live. Committed `66759ed` (with the Oasis clean-exit `session.sh`, pushed straight to `main`); `deploy_code` moved the VM `ab189ea` → `66759ed` and restarted Distill and Plainly. Live checks: the served `kindle.css` has the 2x rules on `.page` and none on `.library`; Distill's part headings are 34px; both apps' Kindle contents pages return 200; Plainly's Kindle library body is `class="page"`; Distill 401 signed out, Plainly `/health` 200. Physical Kindle check pending.

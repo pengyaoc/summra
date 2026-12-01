@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import shutil
 import sqlite3
 import subprocess
@@ -50,9 +52,11 @@ class FakeVM:
             db_patch.main(['snapshot', '--db', str(self.live.db_path), '--out', str(self.home / 'distill.pull.db')])
             out = f'{self._sha("distill.pull.db")}  x'
         elif 'media_transfer pack' in line:
-            media_transfer.main(['pack', '--media-dir', str(self.live.media.root), '--keys',
-                                 str(self.home / 'distill-media.keys'), '--out', str(self.home / 'distill-media.pull.tar')])
-            out = f'{self._sha("distill-media.pull.tar")}  x'
+            printed = io.StringIO()  # the real VM prints pack's summary before sha256sum's line
+            with contextlib.redirect_stdout(printed):
+                media_transfer.main(['pack', '--media-dir', str(self.live.media.root), '--keys',
+                                     str(self.home / 'distill-media.keys'), '--out', str(self.home / 'distill-media.pull.tar')])
+            out = f'{printed.getvalue()}{self._sha("distill-media.pull.tar")}  x'
         elif 'sha256sum' in line:
             out = f'{self._sha(line.split("sha256sum ~/")[1].split()[0])}  x'
         return subprocess.CompletedProcess(argv, 0, out, '')

@@ -38,7 +38,8 @@ def _download(settings: dict, run, command: str, remote: str, local: Path, what:
     """Run `command` (as root) to write ~/remote, hand it to the ssh user, copy it here and check its SHA256."""
     out = _ssh(settings, run, f'{command} && sudo chown "$(id -un)" ~/{remote} && sha256sum ~/{remote}', what)
     _gcloud(settings, run, 'scp', f'{_vm_target(settings)}:{remote}', str(local), what=f'{what} download')
-    if out.split()[:1] != [hashlib.sha256(local.read_bytes()).hexdigest()]:
+    last = (out.strip().splitlines() or [''])[-1]  # sha256sum's line; `command` may print first
+    if last.split()[:1] != [hashlib.sha256(local.read_bytes()).hexdigest()]:
         raise DeployError(f'{what}: SHA256 mismatch after download; local DB unchanged')
 
 
