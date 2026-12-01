@@ -2,7 +2,7 @@ import pytest
 
 from shared.audio.engines import RenderFailed, VoiceMismatch
 from shared.audio import make_audio
-from shared.audio.spoken import spoken_checksum, spoken_units
+from shared.audio.spoken import SpokenUnit, spoken_checksum, spoken_units
 from distill.models import DistillDatabase
 
 
@@ -95,11 +95,6 @@ def test_unknown_book_fails(env):
     assert run(env[1], '--book', 'nope') == 1
 
 
-def test_deploy_with_dry_run_rejected(env):
-    with pytest.raises(SystemExit):
-        run(env[1], '--book', 'my-book', '--dry-run', '--deploy')
-
-
 def test_render_stores_only_the_opus_file(env, monkeypatch):
     db, db_path, first, _, _, _ = env
     monkeypatch.setattr(make_audio, 'encode_opus', lambda *a: pytest.fail('new renders are not re-encoded'))
@@ -122,58 +117,144 @@ def test_opus_only_encodes_missing_copies_without_rendering(env):
     assert db.media.get(db.book_audio(first)[0]['deploy_key']) == b'opus-old-aac'
 
 
-def test_deploy_pulls_live_text_before_recording_then_deploys(env, monkeypatch):
-    from distill import audio_app
-    db, db_path, _, _, rendered, _ = env
-    events = []
-    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: events.append(('pull', len(rendered))))
-    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: events.append(('deploy', len(rendered))))
-
-    assert run(db_path, '--book', 'my-book', '--deploy') == 0
-
-    assert events[0] == ('pull', 0) and events[-1][0] == 'deploy' and events[-1][1] > 0
-
-
-def test_failed_pull_records_nothing(env, monkeypatch):
-    from distill import audio_app
-    from distill.scripts.deploy_db import DeployError
-    db, db_path, _, _, rendered, _ = env
-
-    def boom(path, cfg, slugs):
-        raise DeployError('vm unreachable')
-    monkeypatch.setattr(audio_app, 'prepare', boom)
-    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: pytest.fail('deployed after a failed pull'))
-
-    assert run(db_path, '--book', 'my-book', '--deploy') == 1
-    assert rendered == []
-
-
-def test_without_deploy_there_is_no_pull(env, monkeypatch):
-    from distill import audio_app
-    db, db_path, _, _, _, _ = env
-    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: pytest.fail('pulled without --deploy'))
-
+def test_without_deploy_records_locally_and_never_asks_the_vm(env, monkeypatch):
+    from distill.scripts import live_record
+    db, db_path, first, _, rendered, _ = env
+    monkeypatch.setattr(live_record, 'plan', lambda *a, **k: pytest.fail('asked the VM without --deploy'))
     assert run(db_path, '--book', 'my-book') == 0
+    assert len(db.book_audio(first)) == len(db.get_chapters(first))
 
 
-def test_book_deploy_pulls_only_that_book(env, monkeypatch):
-    from distill import audio_app
-    db, db_path, _, _, _, _ = env
-    seen = []
-    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: seen.append(slugs) or slugs)
-    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: None)
+# --deploy records straight from the live site: the plan comes from the VM, the local DB is never opened.
 
-    assert run(db_path, '--book', 'my-book', '--deploy') == 0
-    assert seen == [['my-book']]
+def _entry(chapter_id, text='Hello there.'):
+    units = [SpokenUnit(f'{chapter_id}.0', [f'Chapter {chapter_id}', text])]
+    return {'chapter_id': chapter_id, 'mode': 'summary', 'checksum': spoken_checksum(units), 'chars': 25,
+            'units': [[u.paragraph_id, u.parts] for u in units]}
 
 
-def test_catch_up_records_only_live_books(env, monkeypatch):
-    from distill import audio_app
-    db, db_path, first, second, rendered, _ = env
-    monkeypatch.setattr(audio_app, 'prepare', lambda path, cfg, slugs: ['my-book'])  # other-book is staging only
-    monkeypatch.setattr(audio_app, 'deploy', lambda path, cfg: None)
+class FakeSender:
+    def __init__(self, events, fail=False):
+        self.events, self.fail = events, fail
 
-    assert run(db_path, '--all', '--deploy') == 0
+    def send(self, store, rows):
+        if self.fail:
+            from distill.scripts.deploy_db import DeployError
+            raise DeployError('upload broke')
+        for row in rows:
+            assert store.get(row['storage_key']) == b'm4a-' + str(row['chapter_id']).encode()
+            assert row['text_checksum'] and row['voice'] == 'fake-voice' and row['engine'] == 'fake'
+        self.events.append(('send', sorted(r['chapter_id'] for r in rows)))
+        return {'applied': len(rows), 'skipped': []}
 
-    live_chapters = {c['id'] for c in db.get_chapters(first)}
-    assert rendered and set(rendered) <= live_chapters
+    def verify(self):
+        self.events.append(('verify',))
+
+    def cleanup(self):
+        self.events.append(('cleanup',))
+
+
+@pytest.fixture
+def live_env(tmp_path, monkeypatch):
+    from distill.scripts import live_record
+    rendered, events, checks = [], [], []
+    books = {'books': [{'slug': 'b1', 'lang': 'en', 'chapters': [_entry(11), _entry(12)]},
+                       {'slug': 'b2', 'lang': 'en', 'chapters': [_entry(21)]}]}
+    state = {'plan': books, 'fail_send': False, 'asked': []}
+
+    def fake_plan(settings, slug=None, run=None):
+        state['asked'].append(slug)
+        if isinstance(state['plan'], Exception):
+            raise state['plan']
+        return state['plan']
+
+    monkeypatch.setattr(live_record, 'plan', fake_plan)
+    monkeypatch.setattr(live_record, 'load_settings', lambda path: {})
+    monkeypatch.setattr(live_record, 'LiveSender', lambda settings, run=None: FakeSender(events, state['fail_send']))
+    monkeypatch.setattr(make_audio, 'engine_for', lambda lang, settings: FakeEngine())
+    monkeypatch.setattr(make_audio, 'check_reference', lambda engine, ref_dir, approve=False: checks.append(approve))
+
+    def fake_render(units, engine, work_dir):
+        chapter_id = int(units[0].paragraph_id.split('.')[0])
+        rendered.append(chapter_id)
+        events.append(('render', chapter_id))
+        if chapter_id in state.get('broken', ()):
+            raise RenderFailed('voice hung')
+        return b'm4a-' + str(chapter_id).encode(), [], 10, spoken_checksum(units)
+
+    monkeypatch.setattr(make_audio, 'render_chapter', fake_render)
+    missing_db = tmp_path / 'mac' / 'distill.db'
+    return missing_db, rendered, events, checks, state
+
+
+def live_run(db_path, *args):
+    return make_audio.main(['--app', 'distill', '--db', str(db_path), '--jobs', '1', '--config', '/nonexistent',
+                            '--deploy', *args])
+
+
+def test_live_records_only_planned_chapters_and_never_opens_local_db(live_env):
+    missing_db, rendered, events, checks, state = live_env
+    assert live_run(missing_db, '--all') == 0
+    assert sorted(rendered) == [11, 12, 21]
+    assert state['asked'] == [None] and checks == [False]
+    assert not missing_db.exists() and not missing_db.parent.exists()
+
+
+def test_live_run_sends_each_book_before_the_next(live_env):
+    missing_db, _, events, _, _ = live_env
+    assert live_run(missing_db, '--all') == 0
+    assert events == [('render', 11), ('render', 12), ('send', [11, 12]), ('render', 21), ('send', [21]),
+                      ('verify',), ('cleanup',)]
+
+
+def test_live_book_asks_for_that_book_only(live_env):
+    missing_db, _, _, _, state = live_env
+    state['plan'] = {'books': [state['plan']['books'][1]]}
+    assert live_run(missing_db, '--book', 'b2') == 0
+    assert state['asked'] == ['b2']
+
+
+def test_live_dry_run_prints_plan_and_records_nothing(live_env, capsys):
+    missing_db, rendered, events, checks, _ = live_env
+    assert make_audio.main(['--app', 'distill', '--db', str(missing_db), '--config', '/nonexistent',
+                            '--all', '--dry-run', '--deploy']) == 0
+    out = capsys.readouterr().out
+    assert 'b1 [en, summary]: 2 to render' in out and 'b2 [en, summary]: 1 to render' in out
+    assert rendered == [] and events == [] and checks == []
+
+
+def test_live_dry_run_with_nothing_to_record_says_so(live_env, capsys):
+    missing_db, _, _, _, state = live_env
+    state['plan'] = {'books': []}
+    assert live_run(missing_db, '--all', '--dry-run') == 0
+    assert 'Nothing to record.' in capsys.readouterr().out
+
+
+def test_live_failed_chapter_still_sends_finished_ones(live_env):
+    missing_db, _, events, _, state = live_env
+    state['broken'] = {12}
+    assert live_run(missing_db, '--all') == 1
+    assert ('send', [11]) in events and ('send', [21]) in events
+    assert events[-2:] == [('verify',), ('cleanup',)]
+
+
+def test_live_unknown_book_exits_1(live_env):
+    from distill.scripts.deploy_db import DeployError
+    missing_db, rendered, events, _, state = live_env
+    state['plan'] = DeployError('not live: nope')
+    assert live_run(missing_db, '--book', 'nope') == 1
+    assert rendered == [] and events == []
+
+
+def test_live_send_failure_exits_1_without_verify(live_env):
+    missing_db, _, events, _, state = live_env
+    state['fail_send'] = True
+    assert live_run(missing_db, '--all') == 1
+    assert ('verify',) not in events and ('cleanup',) not in events
+
+
+def test_live_nothing_to_record_sends_nothing(live_env):
+    missing_db, rendered, events, checks, state = live_env
+    state['plan'] = {'books': []}
+    assert live_run(missing_db, '--all') == 0
+    assert rendered == [] and checks == [] and events == [('verify',), ('cleanup',)]

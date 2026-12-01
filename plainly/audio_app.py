@@ -4,7 +4,6 @@ from plainly.models import Database
 
 DEFAULT_DB = config.DATABASE_PATH
 MODES = ('original', 'plain')
-deploy = None  # shipping Plainly's recordings to the VM is not built yet
 
 
 def open_db(path):

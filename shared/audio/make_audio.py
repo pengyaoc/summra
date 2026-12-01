@@ -19,9 +19,11 @@ from importlib import import_module
 from pathlib import Path
 
 from shared.audio.assemble import encode_opus, render_chapter
+from shared.audio.spoken import SpokenUnit
 from shared.audio.engines import (
     RenderFailed, VoiceMismatch, VoiceUnavailable, check_reference, engine_for,
 )
+from shared.media import MediaStore
 
 CHARS_PER_SECOND = {'en': 15, 'zh': 4.5}
 
@@ -105,6 +107,99 @@ def _render_book(app_name, db_path, book, todo, settings, jobs, mode) -> bool:
     return True
 
 
+def _render_units_one(units: list, lang: str, settings: dict, media_root: str, chapter_id: int, mode: str) -> dict:
+    """Render one live chapter from what it says; the Opus file goes into `media_root`. Returns its audio row."""
+    engine = engine_for(lang, settings)
+    with tempfile.TemporaryDirectory(prefix='book-audio-') as work:
+        opus, timings, duration_ms, checksum = render_chapter([SpokenUnit(p, parts) for p, parts in units], engine, Path(work))
+    return {'chapter_id': chapter_id, 'mode': mode, 'storage_key': MediaStore(media_root).put(opus),
+            'text_checksum': checksum, 'duration_ms': duration_ms, 'voice': engine.voice_id(), 'engine': engine.name,
+            'rate': getattr(engine, 'rate', None), 'timings': timings}
+
+
+def _record_live(app, args, ref_dir: Path) -> int:
+    """--deploy for an app that records from the live site: the VM says what to record; the local DB is never opened."""
+    live = app.live
+    try:
+        settings = live.load_settings(args.config)
+        plan = live.plan(settings, None if args.all else args.book)
+    except Exception as error:
+        print(f'Live plan failed, nothing recorded: {error}', file=sys.stderr)
+        return 1
+    books = plan['books']
+    if args.dry_run:
+        for book in books:
+            for mode in sorted({c['mode'] for c in book['chapters']}):
+                todo = [c for c in book['chapters'] if c['mode'] == mode]
+                seconds = sum(c['chars'] for c in todo) / CHARS_PER_SECOND.get(book['lang'], 15)
+                print(f'{book["slug"]} [{book["lang"]}, {mode}]: {len(todo)} to render (~{seconds / 3600:.1f} h of audio)')
+        if not books:
+            print('Nothing to record.')
+        return 0
+    voices = _voice_settings(args.config)
+    try:
+        for lang in sorted({book['lang'] for book in books}):
+            check_reference(engine_for(lang, voices), ref_dir, approve=args.approve_voice)
+    except (VoiceMismatch, VoiceUnavailable, RenderFailed, ValueError, KeyError) as error:
+        print(f'Voice check failed: {error}', file=sys.stderr)
+        return 1
+    ok = True
+    try:
+        sender = live.LiveSender(settings)
+        with tempfile.TemporaryDirectory(prefix='distill-live-audio-') as media_root:
+            store = MediaStore(media_root)
+            for book in books:
+                rows, finished = _render_live_book(book, voices, media_root, args.jobs)
+                ok = finished and ok
+                if rows:
+                    result = sender.send(store, rows)
+                    print(f'{book["slug"]}: sent {result["applied"]}, skipped {len(result["skipped"])}', flush=True)
+                    for chapter_id, mode in result['skipped']:
+                        print(f'  chapter {chapter_id} [{mode}]: text changed live while recording; not sent')
+        sender.verify()
+        sender.cleanup()  # the run's own backup goes only once the check has passed
+    except Exception as error:
+        print(f'Deploy failed: {error}', file=sys.stderr)
+        return 1
+    print('Deployed audio.')
+    return 0 if ok else 1
+
+
+def _render_live_book(book: dict, voices: dict, media_root: str, jobs: int) -> tuple:
+    """(rows of the chapters that finished, whether all did); a failed chapter stops the book."""
+    print(f'{book["slug"]}: rendering {len(book["chapters"])} chapter(s)', flush=True)
+    calls = [(c['units'], book['lang'], voices, media_root, c['chapter_id'], c['mode']) for c in book['chapters']]
+    rows = []
+
+    def done(row, took):
+        rows.append(row)
+        print(f'  chapter {row["chapter_id"]}: {row["duration_ms"] / 1000:.0f}s of audio in {took:.0f}s', flush=True)
+
+    if jobs <= 1:
+        for call in calls:
+            started = time.monotonic()
+            try:
+                row = _render_units_one(*call)
+            except RenderFailed as error:
+                print(f'  chapter {call[4]}: FAILED, stopping {book["slug"]}: {error}', file=sys.stderr)
+                return rows, False
+            done(row, time.monotonic() - started)
+        return rows, True
+    started = time.monotonic()
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(_render_units_one, *call): call[4] for call in calls}
+        for future in as_completed(futures):
+            try:
+                row = future.result()
+            except RenderFailed as error:
+                print(f'  chapter {futures[future]}: FAILED, stopping {book["slug"]}: {error}', file=sys.stderr)
+                for other in futures:
+                    other.cancel()
+                return rows, False
+            done(row, time.monotonic() - started)
+    return rows, True
+
+
 def main(argv: list) -> int:
     parser = argparse.ArgumentParser(description='Record chapter audio.')
     parser.add_argument('--app', required=True, choices=('distill', 'plainly'))
@@ -120,28 +215,20 @@ def main(argv: list) -> int:
     parser.add_argument('--opus-only', action='store_true',
                         help='only convert older AAC-only chapters to Opus; render nothing')
     parser.add_argument('--deploy', action='store_true',
-                        help="pull the live text first, then push the new audio to the VM afterwards")
+                        help="record straight from the live site: the VM lists what needs audio and the "
+                             "recordings are installed there; the local DB is not used")
     args = parser.parse_args(argv)
-    if args.deploy and args.dry_run:
-        parser.error('--deploy cannot be combined with --dry-run')
 
     app = _app(args.app)
-    if args.deploy and app.deploy is None:
-        print(f'--deploy is not available for {args.app} yet', file=sys.stderr)
-        return 2
+    if args.deploy:
+        if getattr(app, 'live', None) is None:
+            print(f'--deploy is not available for {args.app} yet', file=sys.stderr)
+            return 2
+        return _record_live(app, args, Path(app.DEFAULT_DB).parent / 'distill-voice-refs')
     modes = (args.mode,) if args.mode else app.MODES
     db_path = args.db or app.DEFAULT_DB
-    live = None  # with --deploy, the books readers can see; the local DB may hold staging-only ones
-    if args.deploy and getattr(app, 'prepare', None):
-        try:
-            live = app.prepare(db_path, args.config, None if args.all else [args.book])
-        except Exception as error:
-            print(f'Pull from the live site failed, nothing recorded: {error}', file=sys.stderr)
-            return 1
     db = app.open_db(db_path)
     books = app.books(db) if args.all else [b for b in [db.get_book_by_slug(args.book)] if b]
-    if live is not None:
-        books = [book for book in books if book['slug'] in live]
     if not books:
         print(f'No such book: {args.book}', file=sys.stderr)
         return 1
@@ -172,14 +259,6 @@ def main(argv: list) -> int:
     for book, mode, todo in plan:
         if todo:
             ok = _render_book(args.app, db_path, book, todo, settings, args.jobs, mode) and ok
-
-    if args.deploy:
-        try:
-            app.deploy(db_path, args.config)
-        except Exception as error:
-            print(f'Deploy failed: {error}', file=sys.stderr)
-            return 1
-        print('Deployed audio.')
     return 0 if ok else 1
 
 

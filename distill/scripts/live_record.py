@@ -12,6 +12,7 @@ from pathlib import Path
 
 from distill.scripts.deploy_db import (
     REMOTE_MEDIA_UPLOAD, REQUIRED_KEYS, DeployError, _remote_media, _remote_media_keys, _ssh, _upload,
+    load_settings,  # noqa: F401  make_audio reads the deploy settings through this module
 )
 from distill.scripts.media_transfer import pack_keys
 
