@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 from distill.scripts.deploy_db import (
-    REMOTE_MEDIA_UPLOAD, REQUIRED_KEYS, DeployError, _remote_media, _remote_media_keys, _ssh, _upload,
+    REMOTE_MEDIA_UPLOAD, REQUIRED_KEYS, DeployError, _gcloud_flags, _remote_media, _remote_media_keys, _ssh,
+    _upload, _vm_target,
     load_settings,  # noqa: F401  make_audio reads the deploy settings through this module
 )
 from distill.scripts.media_transfer import pack_keys
@@ -47,7 +48,8 @@ def plan(settings: dict, slug=None, run=subprocess.run) -> dict:
     """Live chapters that need audio, as `live_audio todo` lists them."""
     _settings_ok(settings)
     book = f' --book {shlex.quote(slug)}' if slug else ''
-    command = f'{_vm_module(settings, 'live_audio')} todo --db {shlex.quote(settings["DISTILL_VM_REMOTE_DB"])}{book}'
+    live_audio = _vm_module(settings, 'live_audio')
+    command = f'{live_audio} todo --db {shlex.quote(settings["DISTILL_VM_REMOTE_DB"])}{book}'
     return _last_json(_ssh(settings, run, command, 'listing live chapters to record'), 'listing live chapters')
 
 
@@ -72,19 +74,24 @@ class LiveSender:
                       'backup of the live database')
             self.backed_up = True
         new = sorted({row['storage_key'] for row in rows} - _remote_media_keys(self.settings, self.run))
-        with tempfile.TemporaryDirectory(prefix='distill-live-audio-') as temporary:
-            if new:
-                archive = Path(temporary) / REMOTE_MEDIA_UPLOAD
-                pack_keys(store, new, archive)
-                _upload(self.settings, self.run, archive, REMOTE_MEDIA_UPLOAD, 'audio upload')
-                self._ssh(f'{self.helper} install ~/{REMOTE_MEDIA_UPLOAD} --media-dir {shlex.quote(self.remote_media)} '
-                          f'--owner {svc}', 'verified audio installation')
-            payload = Path(temporary) / REMOTE_ROWS
-            payload.write_text(json.dumps({'rows': rows}, ensure_ascii=False), encoding='utf-8')
-            _upload(self.settings, self.run, payload, REMOTE_ROWS, 'audio rows upload')
-        out = self._ssh(f'{_vm_module(self.settings, 'live_audio')} apply --db {shlex.quote(self.remote_db)} '
-                        f'--media-dir {shlex.quote(self.remote_media)} < ~/{REMOTE_ROWS}', 'installing audio rows')
-        self._ssh(f'rm -f ~/{REMOTE_ROWS} ~/{REMOTE_MEDIA_UPLOAD}', 'temporary upload cleanup')
+        live_audio = _vm_module(self.settings, 'live_audio')
+        try:
+            with tempfile.TemporaryDirectory(prefix='distill-live-audio-') as temporary:
+                if new:
+                    archive = Path(temporary) / REMOTE_MEDIA_UPLOAD
+                    pack_keys(store, new, archive)
+                    _upload(self.settings, self.run, archive, REMOTE_MEDIA_UPLOAD, 'audio upload')
+                    self._ssh(f'{self.helper} install ~/{REMOTE_MEDIA_UPLOAD} '
+                              f'--media-dir {shlex.quote(self.remote_media)} --owner {svc}', 'verified audio installation')
+                payload = Path(temporary) / REMOTE_ROWS
+                payload.write_text(json.dumps({'rows': rows}, ensure_ascii=False), encoding='utf-8')
+                _upload(self.settings, self.run, payload, REMOTE_ROWS, 'audio rows upload')
+            out = self._ssh(f'{live_audio} apply --db {shlex.quote(self.remote_db)} '
+                            f'--media-dir {shlex.quote(self.remote_media)} < ~/{REMOTE_ROWS}', 'installing audio rows')
+        finally:  # also after a failure; a failed cleanup must not hide the real error
+            self.run(['gcloud', 'compute', 'ssh', _vm_target(self.settings),
+                      f'--command=rm -f ~/{REMOTE_ROWS} ~/{REMOTE_MEDIA_UPLOAD}', *_gcloud_flags(self.settings)],
+                     capture_output=True, text=True)
         result = _last_json(out, 'installing audio rows')
         skipped = {tuple(key) for key in result['skipped']}
         self.sent += [row for row in rows if (row['chapter_id'], row['mode']) not in skipped]

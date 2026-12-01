@@ -26,6 +26,8 @@ from shared.audio.engines import (
 from shared.media import MediaStore
 
 CHARS_PER_SECOND = {'en': 15, 'zh': 4.5}
+# A live chapter that fails any of these stops its book; the book's finished chapters are still sent.
+CHAPTER_ERRORS = (RenderFailed, RuntimeError, ValueError, OSError)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -180,7 +182,7 @@ def _render_live_book(book: dict, voices: dict, media_root: str, jobs: int) -> t
             started = time.monotonic()
             try:
                 row = _render_units_one(*call)
-            except RenderFailed as error:
+            except CHAPTER_ERRORS as error:
                 print(f'  chapter {call[4]}: FAILED, stopping {book["slug"]}: {error}', file=sys.stderr)
                 return rows, False
             done(row, time.monotonic() - started)
@@ -191,7 +193,7 @@ def _render_live_book(book: dict, voices: dict, media_root: str, jobs: int) -> t
         for future in as_completed(futures):
             try:
                 row = future.result()
-            except RenderFailed as error:
+            except CHAPTER_ERRORS as error:
                 print(f'  chapter {futures[future]}: FAILED, stopping {book["slug"]}: {error}', file=sys.stderr)
                 for other in futures:
                     other.cancel()
@@ -218,6 +220,8 @@ def main(argv: list) -> int:
                         help="record straight from the live site: the VM lists what needs audio and the "
                              "recordings are installed there; the local DB is not used")
     args = parser.parse_args(argv)
+    if args.deploy and args.opus_only:
+        parser.error('--opus-only converts local AAC files; it cannot be combined with --deploy')
 
     app = _app(args.app)
     if args.deploy:

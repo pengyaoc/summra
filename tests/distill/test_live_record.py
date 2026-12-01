@@ -226,3 +226,33 @@ def test_live_record_never_touches_local_db(vm, tmp_path, monkeypatch):
     sender.verify()
     sender.cleanup()
     assert not local.exists() and not local.parent.exists()
+
+
+def test_vm_code_parses_on_the_vm_python():
+    """The VM's venv is Python 3.11: nothing the VM imports may need newer syntax (e.g. 3.12 f-string quotes)."""
+    old = shutil.which('python3.11') or shutil.which('python3.10')
+    if not old:
+        pytest.skip('no Python 3.11 or 3.10 here to check with')
+    root = Path(__file__).resolve().parents[2]
+    files = sorted(str(p) for d in ('distill', 'shared') for p in (root / d).rglob('*.py'))
+    script = 'import sys\nfor f in sys.argv[1:]:\n    compile(open(f, encoding="utf-8").read(), f, "exec")\n'
+    result = subprocess.run([old, '-c', script, *files], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_failed_apply_still_removes_the_uploads(vm, tmp_path):
+    entries = live_record.plan(vm.settings, None, run=vm)['books'][0]['chapters']
+    store = MediaStore(tmp_path / 'recorded')
+    row = {**_record(store, entries[0], b'one'), 'chapter_id': 'not-a-number'}
+    real = vm._script
+
+    def broken_apply(command):
+        if 'live_audio apply' in command:
+            return 1, 'noise line\n'
+        return real(command)
+
+    vm._script = broken_apply
+    with pytest.raises(DeployError, match='installing audio rows'):
+        live_record.LiveSender(vm.settings, run=vm).send(store, [row])
+    left = sorted(p.name for p in vm.home.iterdir())
+    assert 'distill.live-audio.json' not in left and 'distill-media.new.tar' not in left

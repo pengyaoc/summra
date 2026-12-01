@@ -258,3 +258,25 @@ def test_live_nothing_to_record_sends_nothing(live_env):
     state['plan'] = {'books': []}
     assert live_run(missing_db, '--all') == 0
     assert rendered == [] and checks == [] and events == [('verify',), ('cleanup',)]
+
+
+def test_live_any_render_error_still_sends_finished_ones(live_env, monkeypatch):
+    missing_db, _, events, _, state = live_env
+
+    def ffmpeg_broke(units, engine, work_dir):
+        chapter_id = int(units[0].paragraph_id.split('.')[0])
+        events.append(('render', chapter_id))
+        if chapter_id == 12:
+            raise RuntimeError('ffmpeg failed')
+        return b'm4a-' + str(chapter_id).encode(), [], 10, spoken_checksum(units)
+
+    monkeypatch.setattr(make_audio, 'render_chapter', ffmpeg_broke)
+    assert live_run(missing_db, '--all') == 1
+    assert ('send', [11]) in events and ('send', [21]) in events
+
+
+def test_opus_only_with_deploy_is_rejected(live_env):
+    missing_db, rendered, events, _, _ = live_env
+    with pytest.raises(SystemExit):
+        live_run(missing_db, '--all', '--opus-only')
+    assert rendered == [] and events == []
