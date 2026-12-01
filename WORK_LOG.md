@@ -27,6 +27,33 @@
 - Tests first: `tests/skills/test_book_summary_extract_figures.py` (5: EPUB mapping and conversion, skip reasons, missing `start`, bad anchor, PDF page ranges), red (script missing) before the code, now 5 passed. Real book: *Good to Great* EPUB gave 46 figures over 9 chapters + epilogue; it skipped the cover, the publisher logo, a "more info" badge used 34 times and a star icon.
 - Full pytest after rebasing onto `b626204` (worktree's own venv): 1,453 passed, 8 failed; the 8 (`test_two_level_toc`, `TestGetGutenbergCoverUrl`) fail the same way on main.
 - Docs: `docs/distill/ERD.md`, `docs/distill/PRD.md`, `README.md`, `distill/README.md`.
+## 2026-11-28: Tesla Figure 31 fixed; Alphabet, Meta and Microsoft entries published
+
+- Status: live. Tesla (book 64) now has all 33 charts. New entries: Alphabet (91, text only, because its initiation produced no charts), Meta (92, 33 charts) and Microsoft (93, 34 charts). The catalog has 76 books and 1,287 images; local equals live.
+- Tesla Figure 31 (peer multiples) was fixed in `tesla/data/build-scripts/make_charts.py` in the vault. The EV/EBITDA panel had read the EV column, the P/E median had read beta, and an off-axis label stretched the canvas. The fixed chart also replaced the old one in the DOCX (page 44 checked) and the charts zip. Originals were archived first.
+- Builder: `convert.py` now keeps nested lists (each numbered item becomes a paragraph, followed by a bullet list of its sub-points). Output is unchanged for files without nested lists, and the four existing entries still reproduce. `build_entry.py` gained `fix_text`: footnote asterisks become `∗` and relative vault links become their label. Without it, Alphabet, Meta and Microsoft failed dry-run validation.
+- Covers were made with Codex CLI image generation; spelling and dates were checked.
+- Deploy: the local DB was backed up to `data/backups/distill-pre-3stocks-20261128-222926.db`. Then dry-run, scratch import and `push_book --deploy` ran. Integrity is ok, no files are missing, anonymous requests get 302.
+- Listen audio for books 91–93: recorded and deployed 2026-11-28 (`make_audio --deploy`). Verified on the VM: 23 of 23 chapters have `chapter_audio` rows for each of Alphabet, Meta and Microsoft; anonymous audio API returns 401. Playback in a signed-in browser not checked.
+- Vault: the seven equity-research folders now hold text and data only. The DOCX copies have their images removed (80–132 KB each; a placeholder line names each chart), and the chart zips and PNGs were moved to the macOS Trash. Charts can be regenerated with each company's `make_charts.py`.
+- `skills/distill-publish/SKILL.md`: Tesla 31 is recorded as fixed, not excluded. New bullets cover the nested-list and asterisk handling and the strip-images-after-publishing step.
+
+## 2026-11-28: Charts added to the four equity-research entries
+
+- Status: live. NVIDIA (book 63, 33 charts), Tesla (64, 32), SpaceX (65, 34) and Uber (70, 35), 134 charts in total. Before this, each entry had only its cover: they were built from the research and valuation markdown, which reference no charts.
+- Builder: `02-areas/finance/equity-research/distill-build/` in the vault (`convert.py`, `build_entry.py`, `entries.json`). The converter reproduced all four live entries exactly before any chart was added. Each chart is appended to the end of the chapter it illustrates (placement guided by the DOCX reports), with caption `Figure N: <title drawn on the chart>` read by OCR and checked by hand. NVIDIA captions note that the charts date from the October 31 initiation. Images are RGB PNGs, 1600 px wide.
+- Excluded: Tesla Figure 31 (peer multiples). It is broken in the source report: the EV/EBITDA panel plots the wrong data, the P/E median reads 1.5x when the title says 14x, and an off-axis label stretched the PNG to 3264×87127. The reason is recorded in `entries.json`.
+- Validation: publisher dry-runs and a scratch import passed. Only these four books changed; chapter IDs are unchanged; text blocks are an unchanged prefix; all 90 `chapter_audio` checksums still match, so no audio was re-recorded. Local preview at 1440×900 and 375×812: charts load, carry captions and paginate with no scrolling. Kindle user-agent pages include the figures and captions.
+- Deploy: local and live catalogs matched beforehand (73 books, 2,163 chapters, 1,082 images). The local DB was backed up to `data/backups/distill-pre-charts-20261128-221133.db`, then `push_book --deploy` ran once per entry. Afterwards, local equals live (1,216 images), integrity is ok, no foreign-key errors, every chart file is present on the VM, no audio is stale, anonymous requests get 302, and owner image fetches return 200 `image/png`.
+- Known limit, not changed: `.reader-figure img` is a fixed 40vh with no tap-to-zoom, so a chart draws at about 570×360 on a 1440×900 laptop and 343×211 on a phone. The owner chose to publish now and fix the reader separately.
+- `skills/distill-publish/SKILL.md` gained an "Equity research entries" section: charts are required, the builder location, end-of-chapter placement, captions, the check-every-chart rule, and the reproduce-then-scratch-import check.
+
+## 2026-11-18: Published *众病之王：癌症传* to Distill
+
+- Status: live at `/distill/books/emperor-of-all-maladies` (book 83). Source: 2013 中信出版社 EPUB, 悉达多·穆克吉著、李虎译, ISBN 9787508638119; cover and 19 chapter illustrations extracted from the edition. No online image sourcing.
+- The summary covers the prologue and 50 named sections across the book’s six parts. Independent reviews found and corrected a treatment-course conflation and a graft-versus-host terminology error, and prompted revisions to repeated narratives. Gate, D1, D2 and D3 score 5; D4 4, D5 5; D7 remains conservatively 3–4 across the whole book. D6 1 (19/51 illustrated; online sourcing skipped).
+- Validation: publisher dry-run and scratch import passed; all 51 mapped chapters are present, in depth band, and have key points. Local preview and authenticated live contents page verified; local web and Kindle user-agent routes returned 200. Publisher completed; preflight confirmed local/live equality after audio deployment-key normalization and backed up the local database. Live reader interaction and physical Kindle were not verified.
+- Listen: 53 entries queued for recording and deployment; estimate 3.7 hours spoken audio. Check `/private/tmp/cancer-book/audio.log` for completion. Source and staging are in `/private/tmp/cancer-book`.
 
 ## 2026-11-14: Published *The Undercover Economist* (Tim Harford) to Distill
 
@@ -3555,6 +3582,28 @@ import changed only book 63; deployed; post-deploy drift 0, live integrity ok,
 FK 0, 70 books, anonymous API 401. Chrome check of book page and update chapter
 table. Staging/evidence: /private/tmp/distill-nvidia-update-20261111/. Audio:
 all 23 chapters re-recorded with make_audio --deploy.
+
+## 2026-11-18 — NVIDIA equity research: Q3 FY2027 earnings update section
+
+User asked for a new update section in the valuation analysis based on the Q3
+FY2027 results (Nov 17) for `nvidia-equity-research-2026-10-31`. Vault model
+re-estimated (Q3 actuals + $130B Q4 guide; FY28 +75% per new outlook; Q3
+balance-sheet bridge; Nov 18 price $150.96; scenario snapshots re-run) → PT
+$260→$280, BUY. Valuation doc gains chapter "Update, November 18, 2026" ahead of
+the Nov 11 update; header table updated. Nov 11 versions archived in vault
+`data/archive-2026-11-11-version/`. Converter now kept durably in vault
+`nvidia/data/build-scripts/` (convert.py, build_distill.py); verified that the
+archived Nov 11 sources reproduce the live chapters exactly before building.
+Preflight drift 0; deploy changed only book 63 (11 chapter rows; 24 chapters);
+post-deploy drift 0; live integrity ok, FK 0, 72 books; anonymous API 401.
+Browser check skipped (Claude in Chrome not connected). Audio: 11 changed
+chapters re-recorded with make_audio --deploy.
+
+## 2026-11-18 — 《正义之心》 Distill book summary
+
+Downloaded the 2014 Zhejiang People's Publishing Chinese EPUB (Shu Mingyue and Hu Xiaoxu translation), extracted the full source and its embedded cover/figures, and produced a chapter-by-chapter Chinese summary for all 12 chapters and the conclusion. Three original parts retained. Independent review and edits completed; score gate passed, D1/D2/D3 5, D4 4, D5 3, D7 4; D6 3 (10 of 13 chapters illustrated, online sourcing skipped). Scratch staging and source map: `/private/tmp/righteous-mind-work/`.
+
+Validated and dry-run imported; backed up local DB before importing. Catalog preflight matched after applying the publisher's standard audio storage-key normalization. Published as `righteous-mind`, book 85, with 15 reader entries (including Overview and Sources), 10 chapter illustrations and the original cover. Live DB quick_check passed and foreign-key check returned zero errors. Authenticated browser and Kindle presentation checks not performed in this session. Listen audio recording/deploy started in background for 15 entries; completion remains to be checked.
 
 
 ## 2026-11-25 — Oasis Distill installation preflight
