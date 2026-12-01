@@ -11,6 +11,12 @@
 - New: `distill/scripts/live_audio.py` (VM: `todo` lists stale or missing live chapters with their spoken units; `apply` installs audio rows in one transaction, skipping chapters whose text changed). `distill/scripts/live_record.py` (Mac: `plan`, `LiveSender.send/verify/cleanup` over the existing SSH helpers). `media_transfer backup --name`. `make_audio --app distill --deploy` now records from the live plan, sends each book before the next, checks the VM, then deletes its own backup `backups/distill-live-audio.tar.gz` (kept on failure). `--dry-run --deploy` shows the live plan. The local DB is never opened.
 - Removed: `distill/audio_app.prepare/deploy` and Plainly's `deploy = None`, which nothing uses now. Six old `--deploy` tests that described pull-then-deploy were replaced (named in commit `59d16b3`).
 - Tests first: `test_live_audio.py` (13), `test_live_record.py` (12; a fake VM runs the real VM scripts and prints a noise line before each reply), new live tests in `test_make_audio.py`. Full suite: 1,499 passed.
+- Whole-branch review (fresh reviewer): fixed four issues, each with a test that failed first.
+  - `live_record.py` used f-strings nested with the same quote type, which parse only on Python 3.12+. The VM runs 3.11, so every live run would have failed. `test_vm_code_parses_on_the_vm_python` now compiles `distill/` and `shared/` with the oldest Python on the Mac.
+  - VM upload files are now removed after a failed install or apply.
+  - Any chapter error now stops only its own book, and that book's finished chapters are still sent.
+  - `--opus-only --deploy` is now rejected. Before the fix it started recording the whole live library.
+  - Deferred, all minor: media prune doesn't protect a kept `distill-live-audio` backup; a re-run overwrites a failed run's kept backup; `--mode`/`--db` are ignored with `--deploy`. Full suite: 1,503 passed.
 
 ## 2026-11-30: Distill audio catch-up; pull_db fixed for image downloads
 
