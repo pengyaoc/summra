@@ -5,7 +5,7 @@
 
 ## 2026-11-30: Distill audio recorded straight from the live site
 
-- Status: built and tested on `pengyaoc/audio-catchup`; not yet pushed or deployed.
+- Status: live (2026-12-01). Pushed `e4c3e46` to `main`; `deploy_code` moved the VM `66759ed` → `e4c3e46` and restarted Distill and Plainly. Live checks: `make_audio --app distill --all --dry-run --deploy` printed `Nothing to record.` and left the local `data/distill.db` unchanged (same mtime and SHA256). A real `--all --jobs 4 --deploy` with nothing to record ran the full VM check (`db_patch check`, `todo` re-run, media list, 401) and exited 0.
 - Owner: the Mac's local DB should be a test DB that no longer needs to catch up with the live site; recording should ask the VM over SSH instead of pulling. Also: clean up the backup once done, and keep `distill-latest.tar.gz`.
 - Design: `docs/superpowers/specs/2026-11-30-distill-audio-from-live-design.md`; plan: `docs/superpowers/plans/2026-11-30-distill-audio-from-live.md`.
 - New: `distill/scripts/live_audio.py` (VM: `todo` lists stale or missing live chapters with their spoken units; `apply` installs audio rows in one transaction, skipping chapters whose text changed). `distill/scripts/live_record.py` (Mac: `plan`, `LiveSender.send/verify/cleanup` over the existing SSH helpers). `media_transfer backup --name`. `make_audio --app distill --deploy` now records from the live plan, sends each book before the next, checks the VM, then deletes its own backup `backups/distill-live-audio.tar.gz` (kept on failure). `--dry-run --deploy` shows the live plan. The local DB is never opened.
