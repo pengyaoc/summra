@@ -17,6 +17,11 @@ Follow the canonical cross-project policy in [~/.agents/AGENTS.md](/Users/pengya
 - Wide tables wrap their cells to the page width. Never add a horizontal scroller.
 - Never add `overflow: auto/scroll` to anything inside the reader page, and never exempt an element from page-turn gestures. `tests/e2e/distill_tables.mjs` (375×667, NVIDIA research report) guards this.
 
+## Distill Mandarin narration
+
+- On the Mac, use InkChinese’s Siri exporter with Mandarin Siri Voice 4 (`zh-CN-D`). From the sibling `inkchinese` checkout, confirm the exact voice with `pipeline/.venv/bin/python pipeline/siri_tts.py --voices`, then smoke-test it with `pipeline/.venv/bin/python pipeline/siri_tts.py --output /tmp/distill-mandarin-test.wav '你好，这是普通话朗读测试。'`.
+- From the Summra root, render a live book with `venv/bin/python -m shared.audio.make_audio --app distill --book SLUG --jobs 4 --deploy`. Add `--dry-run` to preview the live plan without recording or uploading. Distill uses rate 1.0 and checks the approved voice reference. If the exact voice is absent or the reference fails, stop; do not substitute another voice or approve a new reference without the owner's approval.
+
 ## Plain English generation
 
 Use the Codex subagent workflow in [docs/plainly/agent_plain_english_workflow.md](docs/plainly/agent_plain_english_workflow.md) for full-book Plain English requests.
