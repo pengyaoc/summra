@@ -239,9 +239,12 @@ passwords are shared (see 1). Each app answers only for its own books.
 
 **Builds table (per app content DB):** `epub_builds(document_md5 PK,
 book_id, source_checksum, position_map JSON, created)`. `document_md5` is
-KOReader's "Binary" partial MD5 of the EPUB file: MD5 over 1024-byte
-samples at offsets `1024 << (2*i)` for `i = -1..10`, stopping at end of
-file. Old builds stay in the table, so a Kindle with an older download of
+KOReader's "Binary" partial MD5 of the EPUB file (`util.partialMD5`): MD5
+over 1024-byte samples at offsets `0, 1024, 4096, 16384, …` (`1024 << 2i`
+for `i = 0..10`, plus offset 0 for `i = -1`, because LuaJIT's `lshift` by a
+negative count wraps to 0), stopping at the first offset past the end of the
+file. Check it on the Oasis against the `partial_md5_checksum` KOReader
+writes in the book's `.sdr/metadata.epub.lua`. Old builds stay in the table, so a Kindle with an older download of
 a book still maps correctly.
 
 **Raw store (per app user DB):** `koreader_progress(user_id, document_md5,

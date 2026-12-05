@@ -63,7 +63,7 @@ def test_prefixed_static_asset_urls(client):
 def test_manifest_scope_matches_prefix(client):
     """manifest.json's scope must not overreach beyond this app's own
     subpath — otherwise it would try to claim the whole domain, conflicting
-    with whatever else (e.g. WordPress) lives at the root."""
+    with whatever else lives at the root."""
     resp = client.get('/manifest.json', headers={'X-Forwarded-Prefix': '/summrabook'})
     assert resp.status_code == 200
     data = resp.get_json()
