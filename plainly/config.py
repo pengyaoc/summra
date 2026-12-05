@@ -20,6 +20,8 @@ BLOG_DIR = BASE_DIR / 'data' / 'blog'
 STATIC_DIR = BASE_DIR / 'plainly' / 'frontend' / 'static'
 COVERS_DIR = STATIC_DIR / 'covers'
 ILLUSTRATIONS_DIR = STATIC_DIR / 'illustrations'
+# KOReader EPUBs, built on request and cached per content checksum.
+EPUB_CACHE_DIR = Path(os.environ.get('PLAINLY_EPUB_CACHE_DIR') or BASE_DIR / 'data' / 'epub-cache')
 
 # Gemini API configuration
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')

@@ -2,6 +2,17 @@
 
 > Split out of `docs/PRD.md` on 2026-11-11. Plainly only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## 2026-12-05 — Read Plainly books in KOReader
+
+On a Kindle running KOReader, add the catalog `https://pengyaochen.com/plainly/opds` (Search → OPDS catalog → Add catalog). No sign-in is needed: Plainly's books are public.
+
+- The catalog has two lists: **Plain English** (books with Plain English) and **All books**, 50 per page.
+- Tapping a book downloads an EPUB that reads offline like any other KOReader book.
+- The book reads in Plain English. A small † after a paragraph opens the original paragraph in a pop-up. Paragraphs without Plain English show the original text, with no marker. Books without any Plain English download as the original text.
+- Chapter illustrations appear after each chapter title. Parts group their chapters in the table of contents.
+- A book that changes on the site downloads as a new file; the catalog shows it as updated.
+- Not included: summaries and audio.
+
 ## 2026-11-30 — Kindle text reads like a Kindle book
 
 Plainly's Kindle reader hyphenates long words at line ends and uses more open
@@ -1492,7 +1503,7 @@ Google Analytics 4 (GA4) tracking installed site-wide to measure user engagement
 - 📋 Multiple TTS voices
 - 📋 Playback speed control
 - 📋 Download summaries as PDF
-- 📋 Export to EPUB for e-readers
+- ✅ Export to EPUB for e-readers (KOReader catalog, 2026-12-05)
 - 📋 Social sharing features
 - 📋 Comments and discussions
 

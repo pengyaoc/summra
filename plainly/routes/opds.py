@@ -1,0 +1,121 @@
+"""OPDS catalog for KOReader: /opds (navigation), /opds/plain and /opds/all
+(50 books per page), /opds/books/<id>.epub (built on request, cached).
+
+Public, like the rest of Plainly's books."""
+import hashlib
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+from flask import Blueprint, Response, abort, request, send_file
+
+from plainly.epub_export import plainly_epub_book
+from plainly.routes import common
+from shared.epub.builder import build_epub
+from shared.epub.cache import EpubCache, OnBuild
+from shared.opds.feed import OpdsEntry, render_feed
+
+bp = Blueprint('opds', __name__)
+PAGE_SIZE = 50
+FORMAT_VERSION = '1'  # bump when the EPUB layout changes, to rebuild cached files
+_COVER_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
+
+
+def _image_stamp(static_dir: Path, url: Optional[str]) -> str:
+    if not url or not url.startswith('/static/'):
+        return ''
+    path = Path(static_dir) / url[len('/static/'):]
+    return f'{url}:{path.stat().st_mtime_ns}' if path.is_file() else url
+
+
+def _checksum(db, book_id: int, static_dir: Path) -> str:
+    """Text checksum plus the cover/illustration files, so a new image rebuilds too."""
+    source = db.ensure_reader_content(book_id)['source_checksum']
+    conn = db.get_connection()
+    try:
+        urls = [r['illustration_url'] for r in conn.execute(
+            'SELECT illustration_url FROM chapters WHERE book_id = ? ORDER BY chapter_number', (book_id,))]
+        cover = conn.execute('SELECT cover_image_url FROM books WHERE id = ?', (book_id,)).fetchone()
+    finally:
+        conn.close()
+    stamps = [_image_stamp(static_dir, u) for u in urls + [cover['cover_image_url'] if cover else None]]
+    return hashlib.sha256('|'.join([FORMAT_VERSION, source] + stamps).encode('utf-8')).hexdigest()
+
+
+def plainly_build(db, book_id: int, on_build: Optional[OnBuild] = None) -> Optional[Tuple[Path, List]]:
+    """(cached EPUB path, position map), or None for an unknown book."""
+    if not db.get_book(book_id):
+        return None
+    static_dir = common.config.STATIC_DIR
+
+    def build():
+        return build_epub(plainly_epub_book(db, book_id, static_dir=static_dir))
+
+    return EpubCache(common.config.EPUB_CACHE_DIR).get(
+        'plainly', str(book_id), _checksum(db, book_id, static_dir), build, on_build=on_build)
+
+
+def _atom(xml: str) -> Response:
+    response = Response(xml, mimetype='application/atom+xml')
+    response.headers['Content-Type'] = 'application/atom+xml;charset=utf-8'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
+def _updated(book: dict) -> str:
+    stamp = book.get('updated_at') or book.get('created_at') or '2000-01-01 00:00:00'
+    return str(stamp).replace(' ', 'T')[:19] + 'Z'
+
+
+def _entry(book: dict) -> OpdsEntry:
+    base = request.script_root
+    cover = book.get('cover_image_url')
+    cover_href = f'{base}{cover}' if cover and cover.startswith('/static/') else None
+    return OpdsEntry(
+        id=f"urn:plainly:{book['id']}", title=book['title'], author=book.get('author') or '', lang='en',
+        updated=_updated(book), epub_href=f"{base}/opds/books/{book['id']}.epub",
+        cover_href=cover_href, thumb_href=cover_href,
+        cover_type=_COVER_TYPES.get(Path(cover or '').suffix.lower(), 'image/jpeg'))
+
+
+def _book_feed(feed_id: str, title: str, endpoint_path: str, books: List[dict]) -> Response:
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+    except ValueError:
+        page = 1
+    start = (page - 1) * PAGE_SIZE
+    base = request.script_root
+    next_href = (f'{base}{endpoint_path}?page={page + 1}'
+                 if start + PAGE_SIZE < len(books) else None)
+    entries = [_entry(b) for b in books[start:start + PAGE_SIZE]]
+    return _atom(render_feed(feed_id, title, f'{base}{endpoint_path}?page={page}', entries=entries,
+                             next_href=next_href))
+
+
+@bp.route('/opds')
+def root():
+    base = request.script_root
+    return _atom(render_feed('urn:plainly:opds', 'Plainly', f'{base}/opds',
+                             nav=[('Plain English', f'{base}/opds/plain'), ('All books', f'{base}/opds/all')]))
+
+
+@bp.route('/opds/plain')
+def plain():
+    books = [b for b in common.db.get_all_books() if b.get('has_plain_english')]
+    return _book_feed('urn:plainly:opds:plain', 'Plain English', '/opds/plain', books)
+
+
+@bp.route('/opds/all')
+def all_books():
+    return _book_feed('urn:plainly:opds:all', 'All books', '/opds/all', common.db.get_all_books())
+
+
+@bp.route('/opds/books/<int:book_id>.epub')
+def epub(book_id):
+    book = common.db.get_book(book_id)
+    built = plainly_build(common.db, book_id) if book else None
+    if not built:
+        abort(404)
+    name = f"{book['title']} - {book.get('author') or 'Plainly'}.epub".replace('/', '-')
+    response = send_file(built[0], mimetype='application/epub+zip', as_attachment=True, download_name=name)
+    response.headers['Cache-Control'] = 'no-cache'
+    return response

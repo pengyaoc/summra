@@ -18,7 +18,7 @@ import logging
 from plainly import config
 from plainly import models
 from plainly import tts_utils
-from plainly.routes import common, pages, books, taxonomy, authors, blog, system, kindle
+from plainly.routes import common, pages, books, taxonomy, authors, blog, system, kindle, opds
 
 from plainly.reader_config import PLAINLY_READER
 from shared.audio.routes import audio_blueprint
@@ -84,6 +84,7 @@ app.register_blueprint(kindle.bp)
 app.register_blueprint(books.bp)
 app.register_blueprint(taxonomy.bp)
 app.register_blueprint(authors.bp)
+app.register_blueprint(opds.bp)
 if config.FEATURE_BLOG:
     app.register_blueprint(blog.bp)
 
