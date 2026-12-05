@@ -5,7 +5,7 @@
 
 ## 2026-12-05: KOReader integration (OPDS catalogs, EPUB export, device passwords)
 
-- Status: design written, waiting for owner approval. No code yet.
+- Status: design approved 2026-12-05; plan `docs/superpowers/plans/2026-12-05-koreader-integration.md` (11 tasks, 3 stages) awaiting owner review. No code yet. Design fix while planning: KOReader's partial MD5 samples start at offset 0, not 256 (LuaJIT `lshift` by -2 wraps).
 - Owner: read Plainly and Distill in KOReader on the jailbroken Kindles as ordinary offline EPUBs, instead of the stock web browser. Only the owner and their Kindles use it. Plainly EPUBs read as Plain English with the original paragraph in a tap-to-open pop-up. Distill sign-in for KOReader uses device passwords created and revoked on `/pair/devices` (option A); an Apache htpasswd file and a full browser password login were rejected.
 - Owner added: chapter illustrations in Plainly EPUBs, and reading-position sync between the Kindles and the web reader (option B, to the paragraph). Because KOReader has a single sync-server URL, device passwords became one store shared by all apps (`/opt/summra/data/device_passwords.db`), hashed as SHA-256 of MD5(password) so the same value checks both Basic auth and KOReader's `x-auth-key`. The sync endpoint is `/distill/kosync`, which forwards documents it doesn't know to Plainly over loopback.
 - Design: `docs/superpowers/specs/2026-12-05-koreader-integration-design.md`. Order: shared EPUB builder plus Plainly catalog, then device passwords plus the Distill catalog, then position sync.
