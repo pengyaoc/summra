@@ -109,12 +109,13 @@ def _opf(book: EpubBook, images: List[EpubImage]) -> str:
         manifest.append(f'<item id="img{index:03d}" href="images/{image.name}" '
                         f'media-type="{image.media_type}"{cover}/>')
     spine = ''.join(f'<itemref idref="c{index:03d}"/>' for index in range(1, len(book.chapters) + 1))
+    creator = f'<dc:creator>{escape(book.author)}</dc:creator>' if (book.author or '').strip() else ''
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
             '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">'
             '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
             f'<dc:identifier id="bookid">{escape(book.identifier)}</dc:identifier>'
             f'<dc:title>{escape(book.title)}</dc:title>'
-            f'<dc:creator>{escape(book.author or "")}</dc:creator>'
+            f'{creator}'
             f'<dc:language>{escape(book.lang)}</dc:language>'
             f'<meta property="dcterms:modified">{MODIFIED}</meta>'
             '</metadata>'

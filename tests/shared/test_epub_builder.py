@@ -164,3 +164,9 @@ def test_position_map_matches_body():
         assert [e['tag'] for e in entries] == [c.tag.replace(XHTML, '') for c in children]
         assert [e['unit'] for e in entries] == [c.get('id') if (c.get('id') or '').startswith('u') else None
                                                 for c in children]
+
+
+def test_no_author_omits_empty_creator():
+    # epubcheck RSC-005: dc:creator must not be empty (Distill research reports have no author).
+    opf = _zip(build_epub(_book(author=''))[0]).read('OEBPS/content.opf').decode('utf-8')
+    assert '<dc:creator></dc:creator>' not in opf and '<dc:creator/>' not in opf
