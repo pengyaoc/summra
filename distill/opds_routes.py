@@ -1,0 +1,103 @@
+"""OPDS catalog for KOReader: /opds (all books), /opds/books/<slug>.epub and
+/opds/covers/<slug>.jpg. Owner-only: Google, or a device password (HTTP Basic,
+see `device_password_endpoints` in app_base)."""
+import hashlib
+import os
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+from flask import Blueprint, Response, abort, current_app, make_response, request, send_file
+
+from distill.epub_export import distill_epub_book
+from shared.auth.pchauth.flask_adapter import login_required
+from shared.epub.builder import build_epub
+from shared.epub.cache import EpubCache, OnBuild
+from shared.opds.feed import OpdsEntry, render_feed
+
+bp = Blueprint('opds', __name__)
+FORMAT_VERSION = '1'  # bump when the EPUB layout changes, to rebuild cached files
+ENDPOINTS = frozenset({'opds.root', 'opds.epub', 'opds.cover'})
+
+
+def _db():
+    return current_app.config['CONTENT_DB']
+
+
+def cache_dir(db) -> Path:
+    return Path(os.environ.get('DISTILL_EPUB_CACHE_DIR')
+                or Path(db.db_path).with_name(Path(db.db_path).stem + '-epub-cache'))
+
+
+def _checksum(db, book_id: int) -> str:
+    conn = db.get_connection()
+    try:
+        text = conn.execute('SELECT content_checksum FROM books WHERE id = ?', (book_id,)).fetchone()
+        images = [f"{r['name']}={r['storage_key']}" for r in conn.execute(
+            'SELECT name, storage_key FROM images WHERE book_id = ? ORDER BY name', (book_id,))]
+    finally:
+        conn.close()
+    parts = [FORMAT_VERSION, (text['content_checksum'] or '') if text else ''] + images
+    return hashlib.sha256('|'.join(parts).encode('utf-8')).hexdigest()
+
+
+def distill_build(db, book_id: int, on_build: Optional[OnBuild] = None) -> Optional[Tuple[Path, List]]:
+    book = db.get_book(book_id)
+    if not book:
+        return None
+    return EpubCache(cache_dir(db)).get('distill', book['slug'], _checksum(db, book_id),
+                                        lambda: build_epub(distill_epub_book(db, book_id)), on_build=on_build)
+
+
+def _updated(book: dict) -> str:
+    return str(book.get('imported_at') or '2000-01-01 00:00:00').replace(' ', 'T')[:19] + 'Z'
+
+
+@bp.route('/opds')
+@login_required
+def root():
+    base = request.script_root
+    entries = []
+    for book in _db().list_books():
+        cover = f"{base}/opds/covers/{book['slug']}.jpg" if book.get('cover_image') else None
+        entries.append(OpdsEntry(
+            id=f"urn:distill:{book['slug']}", title=book['title'], author=book.get('author') or '',
+            lang=book.get('lang') or 'en', updated=_updated(book),
+            epub_href=f"{base}/opds/books/{book['slug']}.epub", cover_href=cover, thumb_href=cover))
+    entries.sort(key=lambda e: e.updated, reverse=True)
+    response = Response(render_feed('urn:distill:opds', 'Distill', f'{base}/opds', entries=entries),
+                        mimetype='application/atom+xml')
+    response.headers['Content-Type'] = 'application/atom+xml;charset=utf-8'
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return response
+
+
+@bp.route('/opds/books/<slug>.epub')
+@login_required
+def epub(slug):
+    db = _db()
+    book = db.get_book_by_slug(slug)
+    built = distill_build(db, book['id']) if book else None
+    if not built:
+        abort(404)
+    name = f"{book['title']} - {book.get('author') or 'Distill'}.epub".replace('/', '-')
+    response = send_file(built[0], mimetype='application/epub+zip', as_attachment=True, download_name=name)
+    response.headers['Cache-Control'] = 'private, no-cache'
+    return response
+
+
+@bp.route('/opds/covers/<slug>.jpg')
+@login_required
+def cover(slug):
+    db = _db()
+    book = db.get_book_by_slug(slug)
+    image = None
+    if book and book.get('cover_thumbnail_token'):
+        image = db.get_cover_thumbnail(slug, book['cover_thumbnail_token'], 'jpg')
+    if book and image is None and book.get('cover_image'):
+        image = db.get_image(book['id'], book['cover_image'])
+    if not image:
+        abort(404)
+    response = make_response(image[1])
+    response.mimetype = image[0]
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response

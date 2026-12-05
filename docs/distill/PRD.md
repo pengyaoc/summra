@@ -3,6 +3,15 @@
 > Split out of `docs/PRD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## 2026-12-05 — Read Distill books in KOReader
+
+On a Kindle running KOReader, add the catalog `https://pengyaochen.com/distill/opds` with your email and a KOReader device password (made on `/distill/pair/devices`, see `docs/shared/PRD.md`).
+
+- The catalog lists every Distill book, newest first, with its cover.
+- Tapping a book downloads an EPUB that reads offline: the Overview, every chapter with its parts in the table of contents, tables (which split across pages), images and key points, then Sources.
+- A republished book downloads as a new file; the catalog shows it as updated.
+- Without a valid device password the catalog answers with a sign-in prompt. Audio is not included.
+
 ## 2026-11-30 — Kindle text reads like a Kindle book
 
 English Kindle pages hyphenate long words at line ends, the way a Kindle book

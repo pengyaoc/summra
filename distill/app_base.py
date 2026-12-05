@@ -9,6 +9,7 @@ from distill.kindle_routes import bp as kindle_bp
 from shared.audio.routes import audio_blueprint
 from shared.auth.pchauth.flask_adapter import login_required
 from distill.models import DistillDatabase
+from distill import opds_routes
 from distill.reader_config import DISTILL_READER
 from distill.routes import bp
 from shared.auth.pchauth.config import AuthConfig
@@ -41,12 +42,14 @@ def create_app(content_db=None, user_db=None, auth_config=None) -> Flask:
         library_endpoint='distill.library', login_endpoint='distill.login',
         public_endpoints={'distill.manifest', 'distill.favicon', 'distill.app_icon', 'distill.launch'},
         launch_endpoint='distill.launch',
+        device_password_endpoints=opds_routes.ENDPOINTS,
     )
 
     install_reader_platform(app, DISTILL_READER, lambda: app.config['CONTENT_DB'], user_db)
     app.register_blueprint(bp)
     app.register_blueprint(audio_blueprint(lambda: app.config['CONTENT_DB'], login_required))
     app.register_blueprint(kindle_bp)
+    app.register_blueprint(opds_routes.bp)
     app.jinja_env.globals['block_element'] = block_element
 
     @app.context_processor

@@ -3,6 +3,14 @@
 > Split out of `docs/ERD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## 2026-12-05 — KOReader catalog (`distill/opds_routes.py`, `distill/epub_export.py`)
+
+- `distill_epub_book(db, book_id)`: every chapter (Overview and Sources included) becomes an `EpubChapter`; each block becomes one element with id `u<chapter_id>-<block index>`, the reader's `summary` unit. Images referenced by `image` blocks and the cover are read from the media store (`get_image`) and downscaled to at most 1400 px. Identifier `urn:distill:<slug>`.
+- Routes, all `@login_required` and listed in `install_pairing(device_password_endpoints=opds_routes.ENDPOINTS)`, so KOReader reaches them with HTTP Basic (email + device password): `/opds` (acquisition feed, newest import first), `/opds/books/<slug>.epub`, `/opds/covers/<slug>.jpg` (the JPEG cover thumbnail, else the original cover). Responses are `private, no-cache` (covers `private, max-age=3600`).
+- Cache: env `DISTILL_EPUB_CACHE_DIR`, else `<db stem>-epub-cache` beside `DISTILL_DB` (prod `/opt/summra/data/distill-epub-cache`, inside the service's `ReadWritePaths`). Key: `FORMAT_VERSION`, `books.content_checksum` (text only) and every image's storage key.
+- Apache: `/distill/opds` skips Google sign-in (see `deploy/distill/distill.conf`); the app checks the password.
+- Tests: `tests/distill/test_epub_export.py`, `tests/distill/test_opds_routes.py`.
+
 ## 2026-11-30 — Kindle hyphenation and line spacing
 
 First shipped for Distill only (`564716f`), then moved into the shared Kindle
