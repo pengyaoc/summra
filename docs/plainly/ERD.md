@@ -2,6 +2,17 @@
 
 > Split out of `docs/ERD.md` on 2026-11-11. Plainly only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## KOReader EPUB export (2026-12-05)
+
+`plainly/epub_export.py` turns a book into a `shared/epub` `EpubBook` (see `docs/shared/ERD.md`, "EPUB builder").
+
+- Paragraphs come from `_reader_chapter_units`, the same pairing the side-by-side reader uses: EPUB paragraph i is row i. Each shows Plain English with the original paragraph as a tap-to-open pop-up.
+- A row with no Plain English (a gap, or a chapter not yet done) shows the original inline, with no pop-up. A book with no Plain English at all is original-only, with no pop-ups.
+- Unit ids `u<chapter_id>-<row>` match the web reader's `plain` units (`original` for a book without Plain English: `plainly_sync_mode`). Rows past the end of a chapter's Plain English list have no plain unit, so they carry no id.
+- Verse books (`is_poetry`) keep each passage's line breaks.
+- Illustrations (`illustration_url`) and the cover (`cover_image_url`) are read from `config.STATIC_DIR`, downscaled to at most 1400 px (`shared/epub/images.py`), and placed after the chapter title. A missing file is logged and skipped; the build still succeeds.
+- Summaries are not included. Tests: `tests/plainly/test_epub_export.py`.
+
 ## Table of Contents
 
 1. [Backend Module Map](#backend-module-map)
