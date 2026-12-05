@@ -20,6 +20,10 @@ See `01-projects/personal-brand/vm-service-convention.md` in the vault for the i
 portability principles this follows, and `wordpress-vm-pages-setup.md` for the live production
 setup and its host-owned Apache vhost.
 
+WordPress was retired from this VM on 2026-10-12. The VM (`wordpress-2-vm`), the vault note and
+the vhost file (`wordpress-https.conf`) keep their old names only. The personal site now serves
+the root of pengyaochen.com, next to Plainly (`/plainly/`) and Distill (`/distill/`).
+
 ## Plainly files (`deploy/plainly/`)
 
 | File | Purpose |
