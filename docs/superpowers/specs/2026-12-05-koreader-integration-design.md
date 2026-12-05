@@ -203,8 +203,15 @@ KOReader's progress-sync plugin talks to one custom server URL, set in
 KOReader as `https://pengyaochen.com/distill/kosync` with the owner's email
 and device password. The setting "Document matching" must be **Binary**.
 
-**Protocol (as KOReader's plugin expects it; confirm field names against the
-plugin source before building):**
+**Protocol (checked 2026-12-05 against KOReader master,
+`plugins/kosync.koplugin/{main.lua,KOSyncClient.lua,api.json}`):** the
+server URL, username and key live in one global `kosync.lua` settings file.
+There is a single `custom_server`, with no per-book or per-folder choice,
+which is why one URL fronts both apps. Every request carries `x-auth-user`,
+`x-auth-key` (`md5(password)`) and `accept: application/vnd.koreader.v1+json`.
+The PUT body may also carry an optional `metadata` object (`filename`,
+`title`, `authors`), which is ignored. Binary matching (the default) uses the
+`partial_md5_checksum` KOReader stores per book.
 - `GET /users/auth`: 200 `{"authorized": "OK"}` when `x-auth-user` (email)
   and `x-auth-key` (`md5(password)`) match a device password, else 401.
 - `POST /users/create`: always refused (403). Accounts are not created from
