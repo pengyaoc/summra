@@ -3,6 +3,12 @@
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
 
+## 2026-12-05: KOReader integration (OPDS catalogs, EPUB export, device passwords)
+
+- Status: design written, waiting for owner approval. No code yet.
+- Owner: read Plainly and Distill in KOReader on the jailbroken Kindles as ordinary offline EPUBs, instead of the stock web browser. Only the owner and their Kindles use it. Plainly EPUBs read as Plain English with the original paragraph in a tap-to-open pop-up. Distill sign-in for KOReader uses device passwords created and revoked on `/pair/devices` (option A); an Apache htpasswd file and a full browser password login were rejected.
+- Design: `docs/superpowers/specs/2026-12-05-koreader-integration-design.md`. Order: shared EPUB builder plus Plainly catalog first, then device passwords plus the Distill catalog. Reading-position sync is deferred.
+
 ## 2026-11-30: Distill audio recorded straight from the live site
 
 - Status: live (2026-12-01). Pushed `e4c3e46` to `main`; `deploy_code` moved the VM `66759ed` → `e4c3e46` and restarted Distill and Plainly. Live checks: `make_audio --app distill --all --dry-run --deploy` printed `Nothing to record.` and left the local `data/distill.db` unchanged (same mtime and SHA256). A real `--all --jobs 4 --deploy` with nothing to record ran the full VM check (`db_patch check`, `todo` re-run, media list, 401) and exited 0.
