@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <id>{{ feed_id }}</id>
+  <title>{{ title }}</title>
+  <updated>{{ updated }}</updated>
+  <link rel="self" href="{{ self_href }}" type="{{ self_type }}"/>
+{% if next_href %}
+  <link rel="next" href="{{ next_href }}" type="{{ self_type }}"/>
+{% endif %}
+{% for nav_title, nav_href in nav %}
+  <entry>
+    <title>{{ nav_title }}</title>
+    <id>{{ feed_id }}:{{ loop.index }}</id>
+    <updated>{{ updated }}</updated>
+    <link rel="subsection" href="{{ nav_href }}" type="{{ acq_type }}"/>
+  </entry>
+{% endfor %}
+{% for entry in entries %}
+  <entry>
+    <title>{{ entry.title }}</title>
+    <id>{{ entry.id }}</id>
+    <updated>{{ entry.updated }}</updated>
+    <author><name>{{ entry.author }}</name></author>
+    <dc:language>{{ entry.lang }}</dc:language>
+    <link rel="http://opds-spec.org/acquisition" href="{{ entry.epub_href }}" type="application/epub+zip"/>
+{% if entry.cover_href %}
+    <link rel="http://opds-spec.org/image" href="{{ entry.cover_href }}" type="{{ entry.cover_type }}"/>
+{% endif %}
+{% if entry.thumb_href %}
+    <link rel="http://opds-spec.org/image/thumbnail" href="{{ entry.thumb_href }}" type="{{ entry.cover_type }}"/>
+{% endif %}
+  </entry>
+{% endfor %}
+</feed>
