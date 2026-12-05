@@ -35,6 +35,12 @@ the root of pengyaochen.com, next to Plainly (`/plainly/`) and Distill (`/distil
 | `summra.conf` | Cohosted reverse-proxy and static-file fragment, installed to `/etc/apache2/service-locations/` when `--prefix` is used |
 | `requirements-prod.txt` | Production Python dependencies. `app_prod.py` only serves audio that was recorded ahead of time |
 
+## Platform files (`deploy/summra/`)
+
+| File | Purpose |
+|---|---|
+| `kosync.conf` | KOReader progress sync at `/summra/kosync`, proxied to Distill's `/kosync` without Google sign-in (the app checks device passwords). Installed to `/etc/apache2/service-locations/`; see `deploy/distill/RUNBOOK.md` |
+
 ## Quick start
 
 **Standalone** (Plainly is the only thing on the box):

@@ -52,6 +52,12 @@ Gotchas from the first run:
 3. Copy the unit to `/home/<SERVICE_USER>/.config/systemd/user/`, then `daemon-reload` and `enable --now <DISTILL_UNIT>`.
 4. Copy `distill.conf` into `service-locations/`, run `apachectl configtest`, then `systemctl reload apache2`.
 
+**KOReader catalog and sync** (2026-12-05; one-time, after `deploy_code` ships this code):
+1. Add to both env files: `DEVICE_PASSWORDS_DB=<REMOTE_REPO_PATH>/data/device_passwords.db` (`distill.env` and Plainly's `service.env`), and `KOSYNC_PEER_URL=http://127.0.0.1:<PLAINLY_PORT>/kosync` to `distill.env`. Restart both services.
+2. Copy the updated `deploy/distill/distill.conf` (the `/distill/opds` exception) and the new `deploy/summra/kosync.conf` into `/etc/apache2/service-locations/`, run `apachectl configtest`, then `systemctl reload apache2`.
+3. Check: `curl -s -o /dev/null -w '%{http_code}' https://<PROD_DOMAIN>/distill/opds` → `401` (with `WWW-Authenticate: Basic`), and `curl -s -X POST -o /dev/null -w '%{http_code}' https://<PROD_DOMAIN>/summra/kosync/users/create` → `403`.
+4. On a phone: `/distill/pair/devices` → New KOReader password; on each Kindle add the catalogs and the sync server as the page says.
+
 **Code deploy:** after pushing `main`, run `venv/bin/python -m distill.scripts.deploy_code`. It refuses unpushed commits or a diverged VM checkout, fast-forwards the VM, restarts Distill, and checks the app returns 401. When a change affects Plainly and `DISTILL_VM_PLAINLY_UNIT` / `DISTILL_VM_PLAINLY_PORT` are set in `deploy.local.env`, it also restarts Plainly and checks for a 200. A pip install stays manual; it says when one is needed. Run it before any content or audio deploy, so the VM's schema and scripts are current.
 
 **Restart:** the same service-control commands as Plainly, with `<DISTILL_UNIT>`.
