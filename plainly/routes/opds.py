@@ -8,7 +8,7 @@ from typing import List, Optional, Tuple
 
 from flask import Blueprint, Response, abort, request, send_file
 
-from plainly.epub_export import plainly_epub_book
+from plainly.epub_export import plainly_epub_book, static_image_path
 from plainly.routes import common
 from shared.epub.builder import build_epub
 from shared.epub.cache import EpubCache, OnBuild
@@ -22,10 +22,8 @@ _COVER_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'
 
 
 def _image_stamp(static_dir: Path, url: Optional[str]) -> str:
-    if not url or not url.startswith('/static/'):
-        return ''
-    path = Path(static_dir) / url[len('/static/'):]
-    return f'{url}:{path.stat().st_mtime_ns}' if path.is_file() else url
+    path = static_image_path(static_dir, url)
+    return f'{path}:{path.stat().st_mtime_ns}' if path else (url or '')
 
 
 def _checksum(db, book_id: int, static_dir: Path) -> str:
@@ -69,13 +67,14 @@ def _updated(book: dict) -> str:
 
 def _entry(book: dict) -> OpdsEntry:
     base = request.script_root
-    cover = book.get('cover_image_url')
-    cover_href = f'{base}{cover}' if cover and cover.startswith('/static/') else None
+    static_dir = Path(common.config.STATIC_DIR)
+    cover = static_image_path(static_dir, book.get('cover_image_url'))
+    cover_href = f'{base}/static/{cover.relative_to(static_dir.resolve()).as_posix()}' if cover else None
     return OpdsEntry(
         id=f"urn:plainly:{book['id']}", title=book['title'], author=book.get('author') or '', lang='en',
         updated=_updated(book), epub_href=f"{base}/opds/books/{book['id']}.epub",
         cover_href=cover_href, thumb_href=cover_href,
-        cover_type=_COVER_TYPES.get(Path(cover or '').suffix.lower(), 'image/jpeg'))
+        cover_type=_COVER_TYPES.get(cover.suffix.lower() if cover else '', 'image/jpeg'))
 
 
 def _book_feed(feed_id: str, title: str, endpoint_path: str, books: List[dict]) -> Response:

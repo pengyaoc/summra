@@ -16,16 +16,27 @@ from shared.epub.model import EpubBook, EpubChapter, EpubElement
 logger = logging.getLogger(__name__)
 
 
-def _static_file(static_dir: Path, url: Optional[str]) -> Optional[Path]:
-    if not url or not url.startswith('/static/'):
+def static_image_path(static_dir: Path, url: Optional[str]) -> Optional[Path]:
+    """The file behind a stored cover/illustration URL. Stored URLs are nominal
+    ('covers/38.png', '/static/illustrations/38/1.png'); the files on disk are
+    <base>.jpg and <base>.webp (see pages._cover_base). Only JPEG/PNG go in an EPUB."""
+    from plainly.routes.pages import _cover_base
+    base = _cover_base(url or '')
+    if not base:
         return None
-    path = (Path(static_dir) / url[len('/static/'):]).resolve()
-    return path if Path(static_dir).resolve() in path.parents else None
+    root = Path(static_dir).resolve()
+    original = url.lstrip('/')
+    original = original[len('static/'):] if original.startswith('static/') else original
+    for name in (original, base + '.jpg', base + '.jpeg', base + '.png'):
+        path = (root / name).resolve()
+        if root in path.parents and path.is_file() and path.suffix.lower() in ('.jpg', '.jpeg', '.png'):
+            return path
+    return None
 
 
 def _load(static_dir: Path, url: Optional[str], stem: str, what: str):
-    path = _static_file(static_dir, url)
-    if path is None or not path.is_file():
+    path = static_image_path(static_dir, url)
+    if path is None:
         if url:
             logger.warning('EPUB: %s %s not found; built without it', what, url)
         return None

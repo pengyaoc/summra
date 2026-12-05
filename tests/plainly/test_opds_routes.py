@@ -100,3 +100,16 @@ def test_opds_is_not_publicly_cached(client, db):
     book_id = _add(db, 'Moby')
     for path in ('/opds', '/opds/plain', f'/opds/books/{book_id}.epub'):
         assert 'public' not in client.get(path).headers.get('Cache-Control', '')
+
+
+def test_cover_link_points_at_existing_jpg_variant(client, db, tmp_path):
+    from PIL import Image
+    book_id = db.add_book(title='Covered', author='W', filename='covered.txt', full_text='x',
+                          cover_image_url='covers/55.png')
+    db.add_chapter(book_id, 1, 'One', 'S', 'Text.', modern_english_text='Plain.')
+    (tmp_path / 'static' / 'covers').mkdir(parents=True)
+    Image.new('RGB', (4, 4), 'red').save(tmp_path / 'static' / 'covers' / '55.jpg', 'JPEG')
+    entry = _feed(client.get('/opds/plain')).find(f'{ATOM}entry')
+    links = {link.get('rel'): link for link in entry.findall(f'{ATOM}link')}
+    image = links['http://opds-spec.org/image']
+    assert image.get('href') == '/static/covers/55.jpg' and image.get('type') == 'image/jpeg'

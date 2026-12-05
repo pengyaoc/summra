@@ -125,3 +125,22 @@ def test_identifier_is_stable(db, tmp_path):
 
 def test_unknown_book_is_none(db, tmp_path):
     assert plainly_epub_book(db, 999999, static_dir=tmp_path) is None
+
+
+def _jpg(path, width=10):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new('RGB', (width, 10), 'green').save(path, 'JPEG')
+
+
+def test_stored_png_path_resolves_to_real_jpg_variant(db, tmp_path):
+    # Production stores '/static/illustrations/<book>/<n>.png' and 'covers/<id>.png',
+    # but the files on disk are <base>.jpg and <base>.webp (see pages._cover_base).
+    book_id = db.add_book(title='Variants', author='A', filename='var.txt', full_text='x',
+                          cover_image_url='covers/77.png')
+    db.add_chapter(book_id, 1, 'One', 'S', 'Text.', illustration_url=f'/static/illustrations/{book_id}/1.png')
+    _jpg(tmp_path / 'illustrations' / str(book_id) / '1.jpg')
+    (tmp_path / 'illustrations' / str(book_id) / '1.webp').write_bytes(b'RIFF')
+    _jpg(tmp_path / 'covers' / '77.jpg')
+    book = plainly_epub_book(db, book_id, static_dir=tmp_path)
+    assert book.chapters[0].illustration is not None and book.chapters[0].illustration.media_type == 'image/jpeg'
+    assert book.cover is not None and book.cover.media_type == 'image/jpeg'
