@@ -36,7 +36,7 @@ Only the owner and their Kindles use this. There are no other accounts.
 - Audio. KOReader cannot play text-synced audio.
 - Summaries in Plainly EPUBs (`summary` units).
 - A username/password login for browsers. Browsers keep using Google.
-- Covering WordPress pages or other apps that do not use `shared/auth`.
+- Covering apps that do not use `shared/auth`.
 
 ## Anti-goals
 
@@ -119,8 +119,7 @@ Only the owner and their Kindles use this. There are no other accounts.
   `ProxyPass /summra/kosync/ http://127.0.0.1:5002/kosync/` (+ Reverse) and a
   `<Location /summra/kosync/>` with `AuthType None`, `Require all granted`,
   `RequestHeader unset X-Remote-Email` and `X-Forwarded-Proto https`. Nothing
-  else is served under `/summra/`. Before deploying, check on the VM that
-  WordPress has no `/summra` page (the more specific ProxyPass wins anyway).
+  else is served under `/summra/`.
 - Plainly: its reading is already public, so no Apache change. The Plainly
   catalog is anonymous. It also accepts a device password, so it is ready
   for sync later.
