@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from flask import Blueprint, Response, abort, request, send_file
+from flask import Blueprint, Response, abort, current_app, request, send_file
 
 from plainly.epub_export import plainly_epub_book, static_image_path
 from plainly.routes import common
@@ -115,7 +115,7 @@ def epub(book_id):
     built = plainly_build(common.db, book_id) if book else None
     if not built:
         abort(404)
-    record_download(common.db.get_connection, built[0], book_id, built[1])
+    record_download(current_app.extensions.get('kosync_user_db'), built[0], book_id, built[1])
     name = f"{book['title']} - {book.get('author') or 'Plainly'}.epub".replace('/', '-')
     response = send_file(built[0], mimetype='application/epub+zip', as_attachment=True, download_name=name)
     response.headers['Cache-Control'] = 'no-cache'

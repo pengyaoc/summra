@@ -16,7 +16,7 @@ from shared.auth.pchauth.config import AuthConfig
 from shared.auth.user_models import UserDatabase
 from shared.kosync import routes as kosync_routes
 from shared.kosync import store as kosync_store
-from shared.kosync.builds import EpubBuilds
+from shared.kosync.builds import builds_for
 from shared.kosync.digest import partial_md5
 from shared.kosync.xpointer import unit_to_xpointer
 
@@ -59,8 +59,13 @@ def _download(client, path, password):
     return partial_md5(response.data)
 
 
-def _map(content_db, document):
-    return EpubBuilds(content_db.get_connection).get(document)['position_map']
+def _map(user_db, document):
+    return builds_for(user_db).get(document)['position_map']
+
+
+def _builds_map(app, document):
+    """The position map recorded for a downloaded document, wherever the app keeps builds."""
+    return builds_for(app.app.extensions['kosync_user_db']).get(document)['position_map']
 
 
 def _chapter_id(content_db, book_id, title):
@@ -134,7 +139,7 @@ def test_put_writes_web_progress_in_mapped_mode(distill):
     client, content_db, user_db, book_id, password = distill
     document = _download(client, '/opds/books/my-book.epub', password)
     cid = _chapter_id(content_db, book_id, '1. First')
-    xpointer, _ = unit_to_xpointer(f'u{cid}-3', _map(content_db, document))
+    xpointer, _ = unit_to_xpointer(f'u{cid}-3', _map(user_db, document))
     assert _put(client, password, document, xpointer).status_code == 200
     uid = user_db.upsert_user_by_email(ALLOWED)
     paragraph, projection = _web_marker(user_db, uid, book_id, 'summary')
@@ -147,11 +152,11 @@ def test_web_newer_than_kindle_wins_on_get(distill, monkeypatch):
     document = _download(client, '/opds/books/my-book.epub', password)
     cid = _chapter_id(content_db, book_id, '1. First')
     monkeypatch.setattr(kosync_store, 'now', lambda: 1_000_000.0)  # the Kindle read long ago
-    _put(client, password, document, unit_to_xpointer(f'u{cid}-0', _map(content_db, document))[0])
+    _put(client, password, document, unit_to_xpointer(f'u{cid}-0', _map(user_db, document))[0])
     uid = user_db.upsert_user_by_email(ALLOWED)
     _web_read(content_db, user_db, uid, book_id, 'summary', f'{cid}.3')
     got = _get(client, password, document).json
-    assert got['progress'] == unit_to_xpointer(f'u{cid}-3', _map(content_db, document))[0]
+    assert got['progress'] == unit_to_xpointer(f'u{cid}-3', _map(user_db, document))[0]
     assert got['device'] == 'web'
 
 
@@ -171,7 +176,7 @@ def test_old_build_position_maps_to_current_units(distill, monkeypatch, sample_b
     client, content_db, user_db, book_id, password = distill
     old = _download(client, '/opds/books/my-book.epub', password)
     cid = _chapter_id(content_db, book_id, '1. First')
-    _put(client, password, old, unit_to_xpointer(f'u{cid}-3', _map(content_db, old))[0])
+    _put(client, password, old, unit_to_xpointer(f'u{cid}-3', _map(user_db, old))[0])
     # Republish with new text in another chapter: a different file, the same units.
     # (Distill keeps chapter ids by ordinal, so inserting a chapter would renumber
     # them; the web reader loses its place then too.)
@@ -181,7 +186,7 @@ def test_old_build_position_maps_to_current_units(distill, monkeypatch, sample_b
     assert new != old
     cid = _chapter_id(content_db, book_id, '1. First')
     got = _get(client, password, new).json
-    assert got['progress'] == unit_to_xpointer(f'u{cid}-3', _map(content_db, new))[0]
+    assert got['progress'] == unit_to_xpointer(f'u{cid}-3', _map(user_db, new))[0]
 
 
 def test_unmappable_position_kept_raw_without_web_write(distill):
@@ -235,7 +240,7 @@ def test_side_by_side_and_summary_web_progress_for_plainly(plainly, monkeypatch)
     assert _get(client, password, document).json == {}  # summary mode is not in the EPUB
     _web_read(db, user_db, uid, book_id, 'side_by_side', f'{cid}.2')
     got = _get(client, password, document).json
-    assert got['progress'] == unit_to_xpointer(f'u{cid}-2', _map(db, document))[0]
+    assert got['progress'] == unit_to_xpointer(f'u{cid}-2', _map(app_base.app.extensions['kosync_user_db'], document))[0]
 
 
 def test_plainly_document_forwarded_from_distill(distill, plainly, monkeypatch):
@@ -257,3 +262,48 @@ def test_plainly_document_forwarded_from_distill(distill, plainly, monkeypatch):
     user_db = app_base.app.extensions['kosync_user_db']
     uid = user_db.upsert_user_by_email(ALLOWED)
     assert _web_marker(user_db, uid, book_id, 'plain')[0] == f'{cid}.1'
+
+
+def test_plainly_build_survives_content_db_replacement(plainly, test_db_path, tmp_path, monkeypatch):
+    # The Plainly runbook copies a local database.db over the VM's. Builds must not
+    # live there, or every Kindle download made before the copy stops syncing.
+    import shutil
+    from plainly import app_base, models
+    from plainly.routes import common
+    client, db, book_id = plainly
+    replacement = tmp_path / 'replacement.db'
+    shutil.copy(test_db_path, replacement)  # the "local" copy, made before any download
+    password = app_base.app.extensions['device_passwords'].create(ALLOWED, 'Oasis')[1]
+    document = _download(client, f'/opds/books/{book_id}.epub', password)
+    position_map = _builds_map(app_base, document)
+    swapped = models.Database(db_path=replacement)
+    monkeypatch.setattr(common, 'db', swapped)
+    monkeypatch.setattr(app_base, 'db', swapped)
+    cid = swapped.get_chapters(book_id)[0]['id']
+    assert _put(client, password, document, unit_to_xpointer(f'u{cid}-2', position_map)[0]).status_code == 200
+    user_db = app_base.app.extensions['kosync_user_db']
+    uid = user_db.upsert_user_by_email(ALLOWED)
+    assert _web_marker(user_db, uid, book_id, 'plain')[0] == f'{cid}.2'
+
+
+def test_plainly_only_user_syncs_through_distill(distill, plainly, monkeypatch):
+    # /summra/kosync always reaches Distill; a Plainly invitee is not on Distill's
+    # allowlist, so Distill must hand the request to Plainly instead of refusing it.
+    from plainly import app_base
+    d_client = distill[0]
+    p_client, db, book_id = plainly
+    password = app_base.app.extensions['device_passwords'].create('invitee@example.com', 'Kindle')[1]
+    monkeypatch.setenv('KOSYNC_PEER_URL', 'http://peer/kosync')
+
+    def forward(peer_url, method, path, headers, body):
+        response = p_client.open(path, method=method, headers=headers, data=body, content_type='application/json')
+        return response.status_code, response.data
+    monkeypatch.setattr(kosync_routes, '_forward', forward)
+    headers = {'x-auth-user': 'invitee@example.com', 'x-auth-key': _key(password)}
+    assert d_client.get('/kosync/users/auth', headers=headers).status_code == 200
+    document = _download(p_client, f'/opds/books/{book_id}.epub', password)
+    put = d_client.put('/kosync/syncs/progress', headers=headers,
+                       json={'document': document, 'progress': '/body/DocFragment[1]', 'percentage': 0.1,
+                             'device': 'K', 'device_id': 'k1'})
+    assert put.status_code == 200
+    assert d_client.get(f'/kosync/syncs/progress/{document}', headers=headers).json['progress'] == '/body/DocFragment[1]'

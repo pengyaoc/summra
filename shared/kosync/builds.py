@@ -1,9 +1,13 @@
 """Every EPUB build a Kindle may hold, keyed by KOReader's document id.
 
-Kept in the app's content DB. Old builds stay, so a download made before a
-book was republished still maps through its own position map."""
+Kept in the app's user DB file (beside koreader_progress), never the content
+DB: Plainly's runbook replaces database.db with a local copy, which would
+forget every download. Old builds stay, so a download made before a book was
+republished still maps through its own position map."""
 import json
+import sqlite3
 import time
+from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 
@@ -56,10 +60,21 @@ class EpubBuilds:
             conn.close()
 
 
-def record_download(connect: Callable, epub_path, book_id: int, position_map: List) -> str:
-    """Register a served EPUB under KOReader's id for it (idempotent); returns the id."""
-    from pathlib import Path
+def builds_for(user_db) -> EpubBuilds:
+    """The builds registry in this app's user DB file."""
+    def connect():
+        conn = sqlite3.connect(user_db.db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+    return EpubBuilds(connect)
+
+
+def record_download(user_db, epub_path, book_id: int, position_map: List) -> Optional[str]:
+    """Register a served EPUB under KOReader's id for it (idempotent); returns the id.
+    No-op when the app has no sync installed (user_db is None)."""
+    if user_db is None:
+        return None
     from shared.kosync.digest import partial_md5
     document = partial_md5(Path(epub_path).read_bytes())
-    EpubBuilds(connect).record(document, book_id, Path(epub_path).stem, position_map)
+    builds_for(user_db).record(document, book_id, Path(epub_path).stem, position_map)
     return document

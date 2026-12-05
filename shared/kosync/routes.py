@@ -23,7 +23,7 @@ from typing import Callable, Optional, Tuple
 from flask import Blueprint, Response, current_app, jsonify, request
 
 from shared.auth.device_pairing import identity_from_kosync_headers
-from shared.kosync.builds import EpubBuilds
+from shared.kosync.builds import builds_for
 from shared.kosync.store import KosyncProgress
 from shared.kosync.xpointer import unit_to_xpointer, xpointer_to_unit
 
@@ -73,11 +73,8 @@ def install_kosync(app, config, content_db: Callable, user_db, sync_mode: Callab
         found = identity_from_kosync_headers(request.headers, passwords, config)
         return found.email if found else None
 
-    def unauthorized():
-        return jsonify(message='Unauthorized'), 401
-
     def builds():
-        return EpubBuilds(lambda: content_db().get_connection())
+        return builds_for(users())
 
     def peer() -> Optional[Response]:
         peer_url = os.environ.get(peer_env) if peer_env else None
@@ -88,6 +85,12 @@ def install_kosync(app, config, content_db: Callable, user_db, sync_mode: Callab
         if result is None:
             return None
         return Response(result[1], status=result[0], mimetype='application/json')
+
+    def unauthorized():
+        # Not on this app's allowlist (e.g. a Plainly-only user reaching Distill):
+        # the peer re-checks the same headers against its own allowlist.
+        forwarded = peer()
+        return forwarded if forwarded is not None else (jsonify(message='Unauthorized'), 401)
 
     def response_for(document, progress, percentage, device, device_id, stamp):
         return {'document': document, 'progress': progress, 'percentage': percentage,
