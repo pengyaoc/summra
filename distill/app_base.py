@@ -10,6 +10,7 @@ from shared.audio.routes import audio_blueprint
 from shared.auth.pchauth.flask_adapter import login_required
 from distill.models import DistillDatabase
 from distill import opds_routes
+from shared.kosync.routes import ENDPOINTS as KOSYNC_ENDPOINTS, install_kosync
 from distill.reader_config import DISTILL_READER
 from distill.routes import bp
 from shared.auth.pchauth.config import AuthConfig
@@ -40,7 +41,8 @@ def create_app(content_db=None, user_db=None, auth_config=None) -> Flask:
     install_pairing(
         app, auth_config, user_db, app_id='distill', app_name='Distill', env_prefix='DISTILL',
         library_endpoint='distill.library', login_endpoint='distill.login',
-        public_endpoints={'distill.manifest', 'distill.favicon', 'distill.app_icon', 'distill.launch'},
+        # /kosync authenticates itself (x-auth-user / x-auth-key), see shared/kosync/routes.py.
+        public_endpoints={'distill.manifest', 'distill.favicon', 'distill.app_icon', 'distill.launch'} | KOSYNC_ENDPOINTS,
         launch_endpoint='distill.launch',
         device_password_endpoints=opds_routes.ENDPOINTS,
     )
@@ -50,6 +52,9 @@ def create_app(content_db=None, user_db=None, auth_config=None) -> Flask:
     app.register_blueprint(audio_blueprint(lambda: app.config['CONTENT_DB'], login_required))
     app.register_blueprint(kindle_bp)
     app.register_blueprint(opds_routes.bp)
+    # KOReader's one sync server (/summra/kosync): Plainly's documents go to KOSYNC_PEER_URL.
+    install_kosync(app, auth_config, lambda: app.config['CONTENT_DB'], user_db,
+                   sync_mode=lambda book_id: 'summary', peer_env='KOSYNC_PEER_URL')
     app.jinja_env.globals['block_element'] = block_element
 
     @app.context_processor

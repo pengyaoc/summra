@@ -178,8 +178,7 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
     store = PairingStore(os.environ.get(env_prefix + '_PAIRING_DB') or
                          Path(user_db.db_path).with_name(app_id + '_pairing.db'))
     app.extensions[app_id + '_pairing'] = store
-    passwords = device_password_store(user_db.db_path)
-    app.extensions['device_passwords'] = passwords
+    app.extensions['device_passwords'] = device_password_store(user_db.db_path)
     bp = Blueprint('pairing', __name__)
 
     def kindle():
@@ -208,7 +207,7 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
         if identity is None and request.endpoint in device_password_endpoints and config.mode != 'off':
             header = request.headers.get('Authorization', '')
             if header:
-                identity = basic_identity(header, passwords, config)
+                identity = basic_identity(header, app.extensions['device_passwords'], config)
                 if identity is None:
                     logger.warning('device password rejected for %s from %s', request.path, request.remote_addr)
             challenge = identity is None and (bool(header) or config.mode == 'required')
@@ -317,6 +316,7 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
     @bp.route('/pair/devices', methods=['GET', 'POST'])
     def devices():
         email = phone_identity()
+        passwords = app.extensions['device_passwords']
         if request.method == 'POST':
             action = request.form.get('action', 'revoke')
             if action == 'create_password':

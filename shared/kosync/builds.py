@@ -54,3 +54,12 @@ class EpubBuilds:
             return [r[0] for r in conn.execute('SELECT document_md5 FROM epub_builds WHERE book_id = ?', (book_id,))]
         finally:
             conn.close()
+
+
+def record_download(connect: Callable, epub_path, book_id: int, position_map: List) -> str:
+    """Register a served EPUB under KOReader's id for it (idempotent); returns the id."""
+    from pathlib import Path
+    from shared.kosync.digest import partial_md5
+    document = partial_md5(Path(epub_path).read_bytes())
+    EpubBuilds(connect).record(document, book_id, Path(epub_path).stem, position_map)
+    return document

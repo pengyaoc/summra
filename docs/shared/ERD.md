@@ -1,5 +1,19 @@
 # Shared platform — Engineering Reference
 
+## 2026-12-05: KOReader progress sync (`shared/kosync/`)
+
+KOReader's progress-sync plugin has one global server setting (`kosync.lua`: one `custom_server`, username, `userkey = md5(password)`), so both apps sit behind one URL, `https://pengyaochen.com/summra/kosync` (Apache → Distill `/kosync`).
+
+- Protocol (checked against KOReader master `plugins/kosync.koplugin/{main.lua,KOSyncClient.lua,api.json}`): `POST /users/create` → 403 (accounts come from `/pair/devices`); `GET /users/auth` → `{"authorized":"OK"}`; `PUT /syncs/progress` `{document, progress, percentage, device, device_id[, metadata]}` → `{document, timestamp}`; `GET /syncs/progress/<document>` → `{document, progress, percentage, device, device_id, timestamp}` or `{}`. Auth on every call: `x-auth-user` + `x-auth-key` checked with `identity_from_kosync_headers` (in `off` mode: password only). Bad auth → 401.
+- Document id: KOReader "Binary" matching, `util.partialMD5` → `digest.partial_md5`: MD5 of 1024-byte samples at offsets 0, 1024, 4096, … (`1024 << 2i`; LuaJIT masks the shift count, so i = -1 is offset 0), stopping past the end of the file.
+- `epub_builds` (each app's content DB, `builds.EpubBuilds`): `document_md5 → book_id, position_map`. The OPDS download routes call `record_download` on every download, so old builds stay mapped after a republish.
+- `koreader_progress` (each app's user DB file, `store.KosyncProgress`): KOReader's last record per (user, document), exactly as sent.
+- `install_kosync(app, config, content_db, user_db, sync_mode, peer_env)`: Distill passes `peer_env='KOSYNC_PEER_URL'` (prod `http://127.0.0.1:5001/kosync`) and `sync_mode = 'summary'`; Plainly has no peer and maps to `plain` (or `original` for a book without Plain English). A document not in the app's `epub_builds` is forwarded to the peer with the same auth headers (3 s timeout); if the peer cannot be reached, the record is kept locally and a GET answers from it or `{}`. Distill lists the kosync endpoints in `public_endpoints` because they authenticate themselves.
+- PUT: save the raw record; if the document is known, translate the XPointer (`xpointer.xpointer_to_unit`: `DocFragment[n]` → chapter file, first step under `body` → top-level element; a non-unit element maps to the nearest earlier unit, a title or illustration to the chapter's first unit) and write a web progress mutation: `event_cause = 'koreader_sync'` (added to `VALID_CAUSES`), `device_id = 'koreader-<device_id>'`, `sequential_boundaries_delta = 2` (the book becomes "reading"), never finished. Conflicts retry once. A position that cannot be mapped keeps the raw record only.
+- GET for a known document: the newest of (a) the raw record for this file, (b) the newest raw record for another build of the book, translated, and (c) the web position in the mapped mode (plus `side_by_side` for Plainly; `summary` progress on Plainly is ignored), skipping web states written by KOReader. Ties go to the Kindle. A unit becomes `/body/DocFragment[n]/body/p[k]/text().0` (paragraphs) or the element path (lists, tables, figures; `[1]` omitted when the tag is unique), with `percentage` = the unit's place among the book's units.
+- Limits: positions are paragraph-level. Distill keeps chapter ids by ordinal, so inserting a chapter in a republish renumbers later chapters' units (the web reader recovers by quote; sync does not).
+- Tests: `tests/shared/test_kosync_{digest,xpointer,builds}.py`, `tests/distill/test_kosync_routes.py` (both apps, peer forwarding). `test_partial_md5_of_known_fixture` skips until a fixture from the Oasis is recorded.
+
 ## 2026-12-05: KOReader device passwords (`shared/auth/device_passwords.py`)
 
 KOReader cannot complete Google sign-in. It sends HTTP Basic (catalogs) or `x-auth-user` / `x-auth-key` (progress sync), so the owner creates per-device passwords on `/pair/devices` (Google only).

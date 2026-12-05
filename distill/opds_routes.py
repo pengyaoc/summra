@@ -12,6 +12,7 @@ from distill.epub_export import distill_epub_book
 from shared.auth.pchauth.flask_adapter import login_required
 from shared.epub.builder import build_epub
 from shared.epub.cache import EpubCache, OnBuild
+from shared.kosync.builds import record_download
 from shared.opds.feed import OpdsEntry, render_feed
 
 bp = Blueprint('opds', __name__)
@@ -79,6 +80,7 @@ def epub(slug):
     built = distill_build(db, book['id']) if book else None
     if not built:
         abort(404)
+    record_download(db.get_connection, built[0], book['id'], built[1])
     name = f"{book['title']} - {book.get('author') or 'Distill'}.epub".replace('/', '-')
     response = send_file(built[0], mimetype='application/epub+zip', as_attachment=True, download_name=name)
     response.headers['Cache-Control'] = 'private, no-cache'

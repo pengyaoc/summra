@@ -28,6 +28,8 @@ from shared.web import install_shared_ui, install_web_basics
 from shared.auth.pchauth.config import AuthConfig
 from shared.auth.pchauth.config import load_config as load_pchauth_config
 from shared.auth.device_pairing import install_pairing
+from shared.kosync.routes import install_kosync
+from plainly.epub_export import plainly_sync_mode
 
 # Configure logging
 logging.basicConfig(
@@ -72,6 +74,9 @@ if config.FEATURE_AUTH:
         app, pchauth_config, user_db, app_id='plainly', app_name='Plainly', env_prefix='SUMMRA',
         library_endpoint='pages.index', login_endpoint='pages.login',
     )
+    # KOReader sync for Plainly's EPUBs; Distill's /kosync forwards them here.
+    install_kosync(app, pchauth_config, lambda: common.db, user_db,
+                   sync_mode=lambda book_id: plainly_sync_mode(common.db, book_id))
 
 # Reader API, plus the progress/whoami globals and (under FEATURE_AUTH) their
 # blueprints. Runs after install_pairing so the auth middleware is in place.

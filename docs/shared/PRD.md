@@ -1,5 +1,14 @@
 # Shared platform — Product Requirements
 
+## 2026-12-05: Reading position syncs between KOReader and the web
+
+- Set up once per Kindle: KOReader → Progress sync → Custom sync server `https://pengyaochen.com/summra/kosync`, log in with your email and device password, and set Document matching to **Binary**.
+- Kindle to Kindle: open a book you were reading on the other Kindle and KOReader offers to jump to where you stopped.
+- Kindle to web: each KOReader sync moves the web reader to the same paragraph (Plain English for Plainly) and marks the book as reading.
+- Web to Kindle: if you read further on the web more recently, KOReader is offered that paragraph when it next syncs.
+- The most recent position wins. KOReader sends and fetches on its own schedule (opening or closing a book, every few page turns), not live.
+- Not synced: finishing a book, highlights, notes, bookmarks, and Summary-mode reading on Plainly.
+
 ## 2026-12-05: KOReader device passwords
 
 KOReader on the owner's Kindles signs in with the owner's email and a device password, never the Google password.
