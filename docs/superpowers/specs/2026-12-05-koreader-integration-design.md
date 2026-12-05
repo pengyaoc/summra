@@ -107,11 +107,20 @@ Only the owner and their Kindles use this. There are no other accounts.
 ### 2. Apache
 
 - `deploy/distill/distill.conf`: add a `LocationMatch` for the Distill OPDS
-  and sync routes (`^/distill/(opds|kosync)(/.*)?$`) with `AuthType None`,
+  routes (`^/distill/opds(/.*)?$`) with `AuthType None`,
   `Require all granted`, and `RequestHeader unset X-Remote-Email`. It must
   also pass the `Authorization` header through to gunicorn (verify that
   `mod_proxy` forwards it, which it does by default). Downloads live under
   that prefix: `/distill/opds/books/<slug>.epub`.
+- Sync lives at the platform path `/summra/kosync/` (owner, 2026-12-05:
+  Summra is the platform name, so the sync address belongs to neither app).
+  A new fragment `deploy/summra/kosync.conf`, installed next to the others
+  in `/etc/apache2/service-locations/`, has a flat
+  `ProxyPass /summra/kosync/ http://127.0.0.1:5002/kosync/` (+ Reverse) and a
+  `<Location /summra/kosync/>` with `AuthType None`, `Require all granted`,
+  `RequestHeader unset X-Remote-Email` and `X-Forwarded-Proto https`. Nothing
+  else is served under `/summra/`. Before deploying, check on the VM that
+  WordPress has no `/summra` page (the more specific ProxyPass wins anyway).
 - Plainly: its reading is already public, so no Apache change. The Plainly
   catalog is anonymous. It also accepts a device password, so it is ready
   for sync later.
@@ -200,7 +209,7 @@ Only the owner and their Kindles use this. There are no other accounts.
 ### 6. Position sync (KOReader progress sync ↔ web reader)
 
 KOReader's progress-sync plugin talks to one custom server URL, set in
-KOReader as `https://pengyaochen.com/distill/kosync` with the owner's email
+KOReader as `https://pengyaochen.com/summra/kosync` with the owner's email
 and device password. The setting "Document matching" must be **Binary**.
 
 **Protocol (checked 2026-12-05 against KOReader master,
@@ -222,7 +231,9 @@ The PUT body may also carry an optional `metadata` object (`filename`,
   device, device_id, timestamp}`, or `{}` when nothing is known.
 
 **Where it lives:** the sync routes are shared code (`shared/kosync/`),
-installed in both apps. KOReader calls only Distill's copy. A document that
+installed in both apps. Apache sends `/summra/kosync/` to Distill's copy
+(builder's call: Distill or Plainly as the receiving app; nothing else in
+the design depends on which). A document that
 Distill does not know is forwarded over loopback (`127.0.0.1:5001`) to
 Plainly's copy, with the same auth headers. That works because device
 passwords are shared (see 1). Each app answers only for its own books.
