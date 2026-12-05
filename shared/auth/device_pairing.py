@@ -3,7 +3,10 @@
 The code shown on a Kindle is an approval identifier, never a login credential.
 Only the originating browser's 256-bit secret can redeem an approved request.
 """
+import base64
+import binascii
 import hashlib
+import logging
 import os
 from pathlib import Path
 import secrets
@@ -14,10 +17,12 @@ from io import BytesIO
 
 from flask import Blueprint, abort, g, jsonify, redirect, render_template, request, send_file, url_for
 
+from shared.auth.device_passwords import store_for as device_password_store
 from shared.auth.pchauth.core import Identity, is_allowed
 from shared.auth.pchauth.trusted_header import identity_from_headers
 from shared.kindle import is_kindle_user_agent
 
+logger = logging.getLogger(__name__)
 PAIR_TTL = 600
 SESSION_TTL = 30 * 86400
 
@@ -93,6 +98,11 @@ class PairingStore:
                        (digest(token), email, scope, self.clock() + PAIR_TTL))
         return token
 
+    def consume_csrf(self, token, email, scope):
+        with self.connection() as db:
+            return db.execute('DELETE FROM pairing_csrf WHERE token_hash=? AND email=? AND scope=? AND expires>?',
+                              (digest(token), email, scope, self.clock())).rowcount == 1
+
     def mutate(self, token, email, scope, code=None, session_id=None):
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -130,9 +140,32 @@ class PairingStore:
                               (email, self.clock())).fetchall()
 
 
+def basic_identity(header, passwords, config):
+    """Identity from `Authorization: Basic email:device-password`, else None."""
+    scheme, _, value = (header or '').partition(' ')
+    if scheme.lower() != 'basic' or not value:
+        return None
+    try:
+        email, sep, password = base64.b64decode(value.strip(), validate=True).decode('utf-8').partition(':')
+    except (binascii.Error, ValueError):
+        return None
+    if not sep or not is_allowed(email, config) or not passwords.check_password(email, password):
+        return None
+    return Identity(email=email.strip().lower())
+
+
+def identity_from_kosync_headers(headers, passwords, config):
+    """Identity from KOReader sync headers (`x-auth-user`, `x-auth-key` = md5(password))."""
+    lowered = {k.lower(): v for k, v in dict(headers).items()}
+    email, key = lowered.get('x-auth-user', ''), lowered.get('x-auth-key', '')
+    if not email or not key or not is_allowed(email, config) or not passwords.check_key(email, key):
+        return None
+    return Identity(email=email.strip().lower())
+
+
 def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
                     library_endpoint, login_endpoint, public_endpoints=frozenset(),
-                    launch_endpoint=None):
+                    launch_endpoint=None, device_password_endpoints=frozenset()):
     """Install one auth boundary for required/private or optional/public readers.
 
     Stores and cookies are app-specific; Distill's existing names/schema stay
@@ -145,6 +178,8 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
     store = PairingStore(os.environ.get(env_prefix + '_PAIRING_DB') or
                          Path(user_db.db_path).with_name(app_id + '_pairing.db'))
     app.extensions[app_id + '_pairing'] = store
+    passwords = device_password_store(user_db.db_path)
+    app.extensions['device_passwords'] = passwords
     bp = Blueprint('pairing', __name__)
 
     def kindle():
@@ -168,6 +203,20 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
             identity = store.identity(request.cookies.get(device_cookie, ''))
             if identity and not is_allowed(identity.email, config):
                 identity = None
+        # KOReader: HTTP Basic with a device password, on listed endpoints only.
+        challenge = False
+        if identity is None and request.endpoint in device_password_endpoints and config.mode != 'off':
+            header = request.headers.get('Authorization', '')
+            if header:
+                identity = basic_identity(header, passwords, config)
+                if identity is None:
+                    logger.warning('device password rejected for %s from %s', request.path, request.remote_addr)
+            challenge = identity is None and (bool(header) or config.mode == 'required')
+        if challenge:
+            response = jsonify(error='not authenticated')
+            response.status_code = 401
+            response.headers['WWW-Authenticate'] = f'Basic realm="{app_name}"'
+            return response
         if config.mode == 'off':
             identity = Identity(email='')
         if identity is not None:
@@ -262,16 +311,35 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
         set_cookie(response, csrf_cookie, csrf, PAIR_TTL)
         return response
 
+    def day(timestamp):
+        return time.strftime('%Y-%m-%d', time.gmtime(timestamp)) if timestamp else 'never'
+
     @bp.route('/pair/devices', methods=['GET', 'POST'])
     def devices():
         email = phone_identity()
         if request.method == 'POST':
+            action = request.form.get('action', 'revoke')
+            if action == 'create_password':
+                if not store.consume_csrf(check_csrf(), email, 'revoke'):
+                    abort(403)
+                _, password = passwords.create(email, request.form.get('label', ''))
+                return page(mode='password_created', password=password, email=email,
+                            catalog_url=origin + request.script_root + '/opds',
+                            sync_url=origin + '/summra/kosync')
+            if action == 'revoke_password':
+                if not store.consume_csrf(check_csrf(), email, 'revoke'):
+                    abort(403)
+                passwords.revoke(email, request.form.get('password_id', ''))
+                return redirect(url_for('pairing.devices'))
             session_id = request.form.get('device', '')
             if not store.mutate(check_csrf(), email, 'revoke', session_id=session_id):
                 abort(403)
             return redirect(url_for('pairing.devices'))
         csrf = store.csrf(email, 'revoke')
-        response = app.make_response(page(mode='devices', devices=store.devices(email), csrf=csrf))
+        koreader = [{**row, 'created_day': day(row['created']), 'last_used_day': day(row['last_used'])}
+                    for row in passwords.list(email)]
+        response = app.make_response(page(mode='devices', devices=store.devices(email), csrf=csrf,
+                                          passwords=koreader))
         set_cookie(response, csrf_cookie, csrf, PAIR_TTL)
         return response
 

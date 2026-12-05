@@ -20,4 +20,13 @@
 {% elif mode == 'approved' %}<p>Approved. Your Kindle will open your library shortly. You can also tap “Check approval” on the Kindle.</p><p><a href="{{ url_for('pairing.devices') }}">Manage paired Kindles</a></p>
 {% elif mode == 'devices' %}<p>Paired Kindles have access for up to 30 days. Revoking access takes effect on their next request.</p>
 {% for device in devices %}<form method="post"><p>Kindle {{ device.id[:8] }}</p><input type="hidden" name="device" value="{{ device.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Revoke access</button></form>{% else %}<p>No paired Kindles.</p>{% endfor %}
+<h2>KOReader passwords</h2>
+<p>KOReader signs in with your email and a device password. One password works for every Summra app: the book catalogs and reading-position sync. Passwords do not expire; revoke one if you lose the device.</p>
+{% for item in passwords %}<form method="post"><p>{{ item.label }}<br><small>created {{ item.created_day }} · last used {{ item.last_used_day }}</small></p><input type="hidden" name="action" value="revoke_password"><input type="hidden" name="password_id" value="{{ item.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Revoke password</button></form>{% else %}<p>No KOReader passwords.</p>{% endfor %}
+<form method="post"><input type="hidden" name="action" value="create_password"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Device name<br><input name="label" maxlength="60" placeholder="Oasis" autocomplete="off"></label><br><button>New KOReader password</button></form>
+{% elif mode == 'password_created' %}<p>Your new KOReader password is shown only once. Type it exactly, dashes included:</p>
+<p class="code">{{ password }}</p>
+<p><strong>Catalog</strong> (KOReader: Search → OPDS catalog → Add catalog)<br>URL: {{ catalog_url }}<br>Username: {{ email }}</p>
+<p><strong>Reading-position sync</strong> (KOReader: Progress sync → Custom sync server)<br>Server: {{ sync_url }}<br>Username: {{ email }}<br>Document matching: Binary</p>
+<p><a href="{{ url_for('pairing.devices') }}">Back to devices</a></p>
 {% endif %}</body></html>

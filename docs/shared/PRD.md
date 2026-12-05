@@ -1,5 +1,14 @@
 # Shared platform — Product Requirements
 
+## 2026-12-05: KOReader device passwords
+
+KOReader on the owner's Kindles signs in with the owner's email and a device password, never the Google password.
+
+- On a phone or computer, open the app's `/pair/devices` page (Google sign-in), enter a device name such as "Oasis", and tap **New KOReader password**. The password is shown once, with the catalog URL, the username and the sync server to type into KOReader.
+- One password works for every app: both book catalogs and reading-position sync.
+- The page lists each password's name, the day it was created and the day it was last used. **Revoke password** stops it on the device's next request.
+- A device password opens only the KOReader catalog and sync. It cannot open the website, the devices page, or make other passwords.
+
 ## 2026-11-30: Kindle contents page at the home screen's size
 
 On a Kindle, a book's contents page (cover, title, buttons, chapter list) uses the

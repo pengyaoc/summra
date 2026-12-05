@@ -1,5 +1,16 @@
 # Shared platform — Engineering Reference
 
+## 2026-12-05: KOReader device passwords (`shared/auth/device_passwords.py`)
+
+KOReader cannot complete Google sign-in. It sends HTTP Basic (catalogs) or `x-auth-user` / `x-auth-key` (progress sync), so the owner creates per-device passwords on `/pair/devices` (Google only).
+
+- One store for every app on the VM: `DevicePasswordStore`, table `device_passwords(id, email, label, secret_hash UNIQUE, created, last_used)`. Path from env `DEVICE_PASSWORDS_DB` (prod `/opt/summra/data/device_passwords.db`, set in both services' env), else `device_passwords.db` beside the app's user DB (`store_for`). File mode 0600.
+- Password: 16 characters from `abcdefghjkmnpqrstuvwxyz23456789`, shown as `xxxx-xxxx-xxxx-xxxx`, ~78 bits. `secret_hash = sha256(md5(password))`: Basic auth computes the MD5, KOReader sync already sends it, and both compare against the same value (`hmac.compare_digest`). No normalisation; no expiry; `last_used` updates on every successful check.
+- `install_pairing(..., device_password_endpoints=set)`: on those endpoints only, when no Google or Kindle-cookie identity exists, `resolve_identity` checks `Authorization: Basic` (`basic_identity`: base64, `email:password`, allowlisted email). A bad header, or no header in `required` mode, answers 401 with `WWW-Authenticate: Basic realm="<App>"` so KOReader prompts. Failures are logged with the client address. Every other endpoint ignores the header.
+- `identity_from_kosync_headers(headers, store, config)` does the same for sync headers.
+- `/pair/devices` (still `phone_identity()`: Google only) lists passwords (label, created, last used), creates one (`action=create_password`; shown once with the catalog URL, username and sync server `<origin>/summra/kosync`) and revokes one (`action=revoke_password`). Password actions consume the page's single-use CSRF token (`PairingStore.consume_csrf`, scope `revoke`).
+- Tests: `tests/shared/test_device_passwords.py`, `tests/shared/test_device_password_auth.py`.
+
 ## 2026-12-05: EPUB builder for KOReader (`shared/epub/`)
 
 KOReader downloads books from the apps' OPDS catalogs as EPUB 3 files. Design: `docs/superpowers/specs/2026-12-05-koreader-integration-design.md`.
