@@ -1,5 +1,16 @@
 # Shared platform — Engineering Reference
 
+## 2026-12-05: EPUB builder for KOReader (`shared/epub/`)
+
+KOReader downloads books from the apps' OPDS catalogs as EPUB 3 files. Design: `docs/superpowers/specs/2026-12-05-koreader-integration-design.md`.
+
+- `model.py`: app-neutral `EpubBook` → `EpubChapter` (chapter id, title, part title, optional illustration) → `EpubElement`. An element is a shared block (`p h ul ol quote keypoints table image`, from `block`) or `plain` (a Plainly paragraph: `text`, with `note_text` as its pop-up). Each app adapts its content into these; `shared/epub` never imports an app.
+- `xhtml.py`: one element → XHTML, mirroring `shared/reader/blocks.render_block`, but XML-escaped (`blocks.escape_text` emits `&nbsp;`, which XHTML does not define). `**bold**`/`*italic*` reuse the block regexes; if the result would not be well-formed (crossing markers), the text is escaped only. `keypoints` → `<ul class="keypoints">`, `image` → `<figure>`, `h` → `<h2>` (the chapter title is `<h1>`). `plain` paragraphs are escaped only (no inline markup), as the web reader shows them.
+- Pop-ups: a `plain` element with `note_text` ends with `<sup><a epub:type="noteref" href="#o-N">†</a></sup>`; the note is `<aside epub:type="footnote" id="o-N">` after all body elements. KOReader shows it on tap and hides it from the page flow. Verse keeps line breaks (`<br/>`).
+- Unit ids: every element carries `id="u<chapter_id>-<ordinal>"` (the web reader's unit). The chapter body is flat: `h1`, optional `<figure class="illustration">`, the elements, then notes.
+- `builder.build_epub(book) -> (bytes, position_map)`. Reproducible: `mimetype` first and stored, other entries sorted and deflated, zip date 1980-01-01, `create_system` 3, mode 0644, fixed `dcterms:modified`. `position_map[spine_index]` lists the top-level body elements as `{tag, index (1-based among same-tag siblings, as XPointers count), unit}`, notes excluded. Files: `OEBPS/c001.xhtml…`, `nav.xhtml` (not in the spine; parts nest their chapters), `style.css` (no `overflow`; tables wrap), `images/` (each image once by name; the cover gets `properties="cover-image"`).
+- Tests: `tests/shared/test_epub_builder.py`. A sample build passes epubcheck 5.4 with 0 errors and 0 warnings.
+
 ## 2026-11-30: Every Kindle UI page at 2x
 
 The 2x rules in `shared/static/css/kindle.css` are scoped to `.page` (every Kindle UI
