@@ -1,0 +1,118 @@
+--- a/plugins/miuread.koplugin/miuread/http.lua
++++ b/plugins/miuread.koplugin/miuread/http.lua
+@@ -16,6 +16,72 @@
+
+ local Http = {}
+ Http.__index = Http
++
++-- Use LuaSec for the TLS chain check and LibreSSL for the host identity
++-- check. LuaSec's HTTPS adapter sends SNI but does not verify the hostname.
++local verified_https = {}
++
++local function certificate_checker()
++    local ffi = require("ffi")
++    ffi.cdef[[
++        void *BIO_new_mem_buf(const void *buffer, int length);
++        int BIO_free(void *bio);
++        void *PEM_read_bio_X509(void *bio, void *cert, void *callback, void *userdata);
++        void X509_free(void *cert);
++        int X509_check_host(void *cert, const char *name, size_t length,
++                            unsigned int flags, char **peername);
++        int X509_check_ip_asc(void *cert, const char *ip, unsigned int flags);
++    ]]
++    local crypto = ffi.load("./libs/libcrypto.so.57")
++    return crypto
++end
++
++local certificate_crypto
++function verified_https.request(request)
++    if http.PROXY or request.proxy then return nil, "proxy not supported" end
++    certificate_crypto = certificate_crypto or certificate_checker()
++    local crypto = certificate_crypto
++    local create_tls = https.tcp(request)
++    request.port = tonumber(url_module.parse(request.url).port) or 443
++    request.redirect = false
++    request.create = function()
++        local connection = create_tls()
++        local connect_tls = connection.connect
++        function connection:connect(host, port)
++            local connected, err = connect_tls(self, host, port)
++            if not connected then return nil, err end
++
++            local peer = self.sock:getpeercertificate()
++            local pem = peer and peer:pem()
++            local bio = pem and crypto.BIO_new_mem_buf(pem, #pem)
++            if bio == nil then
++                self:close()
++                return nil, "TLS peer certificate unavailable"
++            end
++            local cert = crypto.PEM_read_bio_X509(bio, nil, nil, nil)
++            crypto.BIO_free(bio)
++            if cert == nil then
++                self:close()
++                return nil, "TLS peer certificate could not be decoded"
++            end
++            local matches
++            if host:match("^%d+%.%d+%.%d+%.%d+$") or host:find(":", 1, true) then
++                matches = crypto.X509_check_ip_asc(cert, host, 0)
++            else
++                local no_partial_wildcards = 4
++                matches = crypto.X509_check_host(cert, host, #host, no_partial_wildcards, nil)
++            end
++            crypto.X509_free(cert)
++            if matches ~= 1 then
++                self:close()
++                return nil, "TLS certificate hostname mismatch"
++            end
++            return connected
++        end
++        return connection
++    end
++    return http.request(request)
++end
+
+ local function hget(headers, name)
+     local target = tostring(name):lower()
+@@ -885,10 +951,24 @@
+         if opt.require_verified_tls then
+             local ssl_ok,ssl=pcall(require,"ssl")
+             tls_ca=ssl_ok and type(ssl.get_system_ca)=="function" and ssl.get_system_ca() or nil
+-            if not ok_https or transport~=https or not tls_ca then
++            if not ok_https or transport~=https or not ok_http or not ok_url
++                or type(https.tcp)~="function" then
+                 socketutil:reset_timeout()
+                 return nil,nil,nil,current,"verified HTTPS unavailable"
+             end
++            if not tls_ca then
++                local kindle_ca = "/etc/ssl/certs/ca-certificates.crt"
++                local bundle = io.open(kindle_ca, "rb")
++                if bundle then
++                    bundle:close()
++                    tls_ca = kindle_ca
++                end
++            end
++            if not tls_ca then
++                socketutil:reset_timeout()
++                return nil,nil,nil,current,"verified HTTPS unavailable"
++            end
++            transport = verified_https
+         end
+         self:_pace(current, opt)
+         if sink_path~="" then
+@@ -1009,6 +1089,7 @@
+         local text = sink_path~="" and table.concat(preview) or table.concat(chunks)
+         if stream_error then return text,nil,resp_headers,current,tostring(stream_error) end
+         if not called then return text, nil, resp_headers, current, tostring(ok) end
++        local transport_error = not tonumber(code) and code or nil
+         code = tonumber(code)
+         if code and self.network_policy then
+             local response_delay=(first_data_at or request_finished)-request_started
+@@ -1016,7 +1097,7 @@
+         end
+         if not code then
+             self.last_request_url=current
+-            return text, nil, resp_headers, current, tostring(status or ok)
++            return text, nil, resp_headers, current, tostring(status or transport_error or ok)
+         end
+
+         local set_cookie = hget(resp_headers, "set-cookie")

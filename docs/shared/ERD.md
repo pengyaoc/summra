@@ -1,5 +1,15 @@
 # Shared platform — Engineering Reference
 
+## 2026-12-05 — MiuRead HTTPS compatibility on the Kindle
+
+The device-local MiuRead 6.6.6 patch uses the Kindle CA bundle when KOReader's
+LuaSec lacks `ssl.get_system_ca()`. Requests that require verified HTTPS check
+the certificate chain in LuaSec and the server identity in KOReader's bundled
+LibreSSL before sending HTTP data. The Z-Library login continues to use
+`POST /rpc.php`. No Summra architecture, data model, or deployment changes.
+The [reusable patch](../../deploy/kindle/miuread-verified-https.patch) is applied
+against the installed plugin using the [Kindle runbook](../../deploy/kindle/README.md#miuread-z-library-sign-in).
+
 ## 2026-12-05: KOReader progress sync (`shared/kosync/`)
 
 KOReader's progress-sync plugin has one global server setting (`kosync.lua`: one `custom_server`, username, `userkey = md5(password)`), so both apps sit behind one URL, `https://pengyaochen.com/summra/kosync` (Apache → Distill `/kosync`).
