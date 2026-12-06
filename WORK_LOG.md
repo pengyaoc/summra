@@ -4,7 +4,7 @@
 
 ## 2026-12-06: Distill Chinese titles flash the fallback font on load
 
-- Status: fixed on `pengyaoc/fulmar`, not yet merged or deployed.
+- Status: live (2026-12-06). `f06285f` pushed to `main`; `deploy_code` moved the VM `153ecde` → `f06285f` and restarted Distill. Live check in Chrome: the page references `...woff2?v=4254741224`, served 200 `private, max-age=31536000, immutable`, Kai face loaded.
 - Symptom: on pengyaochen.com/distill, Chinese titles sometimes rendered in the fallback face and then swapped to LXGW WenKai.
 - Cause: `@font-face` lived in `distill.css` with a bare relative URL, so the 7.2 MB font got `private, no-cache` (only `?v=`-hashed static URLs are immutable). Every page load revalidated it through Apache/OIDC; with `font-display: swap`, a slow 304 meant the fallback painted first.
 - Fix: moved the `@font-face` into `distill/templates/base.html` with `url_for(...) + asset_v(...)`, so the font is `private, max-age=31536000, immutable`. Hashing the font costs about 1 ms per render.
