@@ -18,6 +18,20 @@
 - Owner added: chapter illustrations in Plainly EPUBs, and reading-position sync between the Kindles and the web reader (option B, to the paragraph). Because KOReader has a single sync-server URL, device passwords became one store shared by all apps (`/opt/summra/data/device_passwords.db`), hashed as SHA-256 of MD5(password) so the same value checks both Basic auth and KOReader's `x-auth-key`. The sync endpoint is `/distill/kosync`, which forwards documents it doesn't know to Plainly over loopback.
 - Design: `docs/superpowers/specs/2026-12-05-koreader-integration-design.md`. Order: shared EPUB builder plus Plainly catalog, then device passwords plus the Distill catalog, then position sync.
 
+## 2026-12-02: Distill publication of 圆圈正义
+
+- Published the original Chinese reading companion for Luo Xiang’s 2019 China Legal Publishing House first edition, ISBN 978-7-5216-0377-4, as book 113: https://pengyaochen.com/distill/books/yuanquan-zhengyi.
+- Seven original parts, 49 essays and the prefatory essay; Distill also includes Overview and Sources. Independent review cleared the addressability gate and D1–D7 (all 5), including a historical-source correction to the XYY account. All 50 source entries have individually credited open-license/public-domain illustrations, plus the original EPUB cover. Final book JSON SHA-256: `44c1023a0913696d75afc914009ea5c5e4c784cd52baf8863e1879665e46d0f8`.
+- Dry run and scratch DB import passed. Browser preview checked desktop, 390px mobile, and Kindle emulation. Live IAP publisher verified integrity and imported only book 113; the previous 80 entries and their row hashes matched. Verified owner book, reader, manifest, first segment, Kindle and 51 image payloads; anonymous 401 and non-owner 403. Physical Kindle not checked.
+- Approved Mandarin Siri Voice 4 (`zh-CN-D`) started on the Mac with four workers; 52 sections estimated at 4.3 hours of listening time. This is time in the finished audio, not rendering time. No application code, user data, or persistent system settings changed.
+
+## 2026-12-02: Distill publication of 法治的细节
+
+- Published the original Chinese reading companion for Luo Xiang’s 2021 Yunnan People’s Publishing House edition, ISBN 978-7-222-20433-1, to the private reader as book 112: https://pengyaochen.com/distill/books/fazhi-de-xijie.
+- EPUB TOC preserved: six parts, 30 essays, preface and afterword, plus Distill Overview and Sources. Independent chapter-level review and fix verification passed the addressability gate and D1–D7 (5 each); the source’s short afterword was kept proportionally brief. All 32 source chapters have an image, plus the edition cover. Five source figures/photos and 27 licensed or public-domain themed illustrations are credited in Sources.
+- Dry run and scratch DB passed. Checked desktop, narrow web, and browser-emulated Kindle; physical Kindle not checked. IAP publisher backed up the live DB, verified the upload and integrity, and imported only book 112. Afterward, all 79 previous titles and their row hashes matched; verified owner book, reader, manifest, first segment, Kindle and 33 image bytes, plus anonymous 401 and non-owner 403.
+- No application code, reading data, or persistent deployment configuration changed. Initial shell sandbox could not reach the Siri service. With approved execution, Mandarin Voice 4 was confirmed installed; all 34 sections were recorded and uploaded, none skipped.
+
 ## 2026-11-30: Distill audio recorded straight from the live site
 
 - Status: live (2026-12-01). Pushed `e4c3e46` to `main`; `deploy_code` moved the VM `66759ed` → `e4c3e46` and restarted Distill and Plainly. Live checks: `make_audio --app distill --all --dry-run --deploy` printed `Nothing to record.` and left the local `data/distill.db` unchanged (same mtime and SHA256). A real `--all --jobs 4 --deploy` with nothing to record ran the full VM check (`db_patch check`, `todo` re-run, media list, 401) and exited 0.
