@@ -183,3 +183,7 @@ Server-side summarization, file upload in the browser, multiple users beyond the
 - **Shared position:** listening saves the summary's reading position (on pause, chapter change and every 30 s), so the text opens where the audio stopped, on any device.
 - **Failures:** a failed load, such as an expired sign-in, pauses and asks to sign in again. It never stops silently.
 - **Text edits:** audio for a chapter whose text has changed is hidden until it is re-rendered.
+
+### 17.9 Test stability: `test_pull_db` fixture (2026-12-05)
+
+- Test-only fix in `tests/distill/test_pull_db.py` to eliminate a 1-second wall-clock flake in CI (`books.imported_at` mismatch between `live` and `mac` fixtures). No product behavior or user-facing requirements changed.

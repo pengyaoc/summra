@@ -72,10 +72,15 @@ class FakeVM:
 def sites(tmp_path, sample_book, write_book):
     """A live DB and a Mac DB that start with the same book (the Mac also has its audio)."""
     live = DistillDatabase(tmp_path / 'live' / 'distill.db')
-    mac = DistillDatabase(tmp_path / 'mac' / 'distill.db')
-    folder = write_book(sample_book)
-    book_id = live.import_book(folder)
-    assert mac.import_book(folder) == book_id
+    book_id = live.import_book(write_book(sample_book))
+    mac_db = tmp_path / 'mac' / 'distill.db'
+    mac_db.parent.mkdir()
+    with contextlib.closing(sqlite3.connect(live.db_path)) as source, \
+            contextlib.closing(sqlite3.connect(mac_db)) as target:
+        source.backup(target)
+    mac = DistillDatabase(mac_db)
+    if live.media.root != mac.media.root:
+        shutil.copytree(live.media.root, mac.media.root, dirs_exist_ok=True)
     chapter_id = mac.get_chapters(book_id)[0]['id']
     mac.save_chapter_audio(chapter_id, b'aac', [], 1, 'c', 'say:system', 'say', None)
     home = tmp_path / 'home'

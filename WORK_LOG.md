@@ -2,6 +2,14 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-05: Fix flaky `test_pull_db` GitHub CI failure
+
+- Status: merged to `main` and pushed (test-only; no deploy needed).
+- Failure: GitHub Actions CI run `47596211071` (`153ecde`) failed in `tests/distill/test_pull_db.py::test_nothing_new_on_the_vm_fetches_no_media` with `{'changed': 1}` instead of `{'changed': 0}` (straddling `02:04:03.988Z` → `02:04:04.077Z`).
+- Cause: the `sites` fixture ran `live.import_book(folder)` and `mac.import_book(folder)` separately; when a wall-clock second ticked between them, `books.imported_at` differed by 1s, so `pull_db` saw 1 changed row.
+- Fix: `sites` now clones `live`'s SQLite DB (`sqlite3.Connection.backup`) and media directory to `mac`, matching `test_db_patch.py`'s `pair` fixture and real-world post-pull state.
+- Verified: reproduced the exact failure with a 1s-ticking `datetime.now()` mock, confirmed all 12 `test_pull_db.py` tests pass under the ticking clock after the fix, full pytest suite passes (1,611 passed with editable install mapped to this worktree; 1 skipped, 2 deselected), and `npm run build:check` passes. ERD/PRD updated (no architectural or product impact).
+
 ## 2026-12-05 — MiuRead Z-Library sign-in on the Kindle
 
 - Installed a device-local compatibility patch to MiuRead 6.6.6 on KOReader v2026.07.1. The original plugin is backed up on the Kindle. No Summra application code or VM deployment changed.
