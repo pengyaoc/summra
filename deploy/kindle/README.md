@@ -201,3 +201,68 @@ owner's finger test confirm full-size pages. To roll back on this device, restor
 `session.sh.before-viewport-20261107`, end the fullscreen session and close/reopen
 the stock browser to unload the policy; the marked sidecar may then be removed.
 Git/VM deployment alone does not update this device launcher.
+
+## MiuRead Z-Library sign-in
+
+On December 5, 2026, MiuRead 6.6.6 on the Kindle's KOReader v2026.07.1 failed
+with `verified HTTPS unavailable` before sending the login request. MiuRead
+required `ssl.get_system_ca()`, which that KOReader build's LuaSec did not
+expose.
+
+The device-local patch is in
+`/mnt/us/koreader/plugins/miuread.koplugin/miuread/http.lua`. For requests that
+require verified HTTPS, it uses `/etc/ssl/certs/ca-certificates.crt` as a fallback,
+checks the certificate chain in LuaSec, and checks the peer hostname or IP
+against the certificate with KOReader's bundled `libs/libcrypto.so.57` before
+sending HTTP data. The patch preserves the plugin's redirect policy and existing
+`POST /rpc.php` login flow. It is installed on this Kindle only. A MiuRead
+update can overwrite it. The reusable diff is
+[`miuread-verified-https.patch`](miuread-verified-https.patch).
+
+### Reapply after a MiuRead update
+
+Check whether the updated plugin still needs the fix. If it still reports
+`verified HTTPS unavailable`, quit KOReader and mount the Kindle storage on the
+Mac. Run these commands from the Summra checkout, adjusting `KO_ROOT` to the
+Kindle's mounted KOReader folder. The commands save a copy of the new version's
+transport file on the Mac before patching.
+
+```sh
+PATCH_FILE="$PWD/deploy/kindle/miuread-verified-https.patch"
+KO_ROOT="/Volumes/Kindle/koreader"
+TRANSPORT="plugins/miuread.koplugin/miuread/http.lua"
+git -C "$KO_ROOT" apply --check "$PATCH_FILE" &&
+    MIUREAD_BACKUP=$(mktemp "$HOME/miuread-http-before-tls.XXXXXX") &&
+    cp "$KO_ROOT/$TRANSPORT" "$MIUREAD_BACKUP" &&
+    printf 'Backed up updated MiuRead file to %s\n' "$MIUREAD_BACKUP" &&
+    git -C "$KO_ROOT" apply "$PATCH_FILE"
+```
+
+If the check fails, compare the new version's HTTPS code before adapting the
+patch. The patch was developed for MiuRead 6.6.6. Restore the Mac backup over
+that same version's `http.lua` if you need to undo a later application.
+
+After patching, use **Restart KOReader** to reload the plugin. In MiuRead's
+**登录 Z-Library** dialog, enter `https://z-lib.by` under **HTTPS 服务地址** and
+sign in with your existing account. The owner confirmed that this worked.
+The earlier address, `https://z-lib.do`, returned HTTP 513 even after the
+patch established verified HTTPS.
+
+### Roll back the original Kindle installation
+
+The backup is `/mnt/us/miuread-6.6.6-before-zlibrary-tls.tar.gz`. To roll back
+while the installed plugin is still 6.6.6, restore only the original transport
+file from a Kindle shell, then restart KOReader.
+
+```sh
+cd /mnt/us/koreader || exit 1
+transport=plugins/miuread.koplugin/miuread/http.lua
+restored=$(mktemp "${transport}.restore.XXXXXX") || exit 1
+if tar -xOzf /mnt/us/miuread-6.6.6-before-zlibrary-tls.tar.gz "$transport" > "$restored" &&
+   test -s "$restored"; then
+    mv "$restored" "$transport"
+else
+    rm -f "$restored"
+    exit 1
+fi
+```

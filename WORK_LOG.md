@@ -2,6 +2,13 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-05 — MiuRead Z-Library sign-in on the Kindle
+
+- Installed a device-local compatibility patch to MiuRead 6.6.6 on KOReader v2026.07.1. The original plugin is backed up on the Kindle. No Summra application code or VM deployment changed.
+- On-device TLS tests accepted a valid certificate and rejected a hostname mismatch and a self-signed certificate. A mock login verified the form and session parsing. After KOReader restarted with the patch, the original domain `z-lib.do` returned HTTP 513.
+- The Mac CLI's saved origin identified `z-lib.by`. The existing MiuRead login endpoint returned HTTP 200 with a credential-validation response for a dummy login on that domain. The owner then confirmed successful sign-in with their account. The login endpoint was left unchanged.
+- Patch details, backup location, and rollback are in the [Kindle runbook](deploy/kindle/README.md#miuread-z-library-sign-in).
+- Saved the on-device edits as [a reusable unified diff](deploy/kindle/miuread-verified-https.patch). Verified forward and reverse application against a fixture reconstructed from the original file excerpts. Kindle SSH was unavailable during capture, so the saved diff was reconstructed from the installation commands and could not be compared to the full installed and backed-up files.
 
 ## 2026-12-05: KOReader integration (OPDS catalogs, EPUB export, device passwords)
 

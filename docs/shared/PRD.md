@@ -1,5 +1,13 @@
 # Shared platform — Product Requirements
 
+## 2026-12-05 — MiuRead Z-Library sign-in on the Kindle
+
+The owner confirmed sign-in through MiuRead using `https://z-lib.by` and their
+existing Z-Library account after the device-local HTTPS patch. This is separate
+from Summra catalog access, device passwords, and reading progress sync. There
+is no Summra product change. The [Kindle runbook](../../deploy/kindle/README.md#miuread-z-library-sign-in)
+includes steps for recovering the fix after a plugin update.
+
 ## 2026-12-05: Reading position syncs between KOReader and the web
 
 - Set up once per Kindle: KOReader → Progress sync → Custom sync server `https://pengyaochen.com/summra/kosync`, log in with your email and device password, and set Document matching to **Binary**.
