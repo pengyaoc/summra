@@ -164,6 +164,19 @@ def test_hashed_assets_cache_privately_but_bare_modules_revalidate(app_env):
     assert client.get(path + asset_v('css/distill.css')).status_code == 401
 
 
+def test_kai_font_url_is_content_hashed_so_it_never_revalidates(app_env):
+    # A bare font URL (relative to distill.css) is served no-cache, so every page
+    # load revalidated 7 MB of Kai before titles could swap from the fallback.
+    client = app_env[0]
+    asset_v = client.application.jinja_env.globals['asset_v']
+    font = 'fonts/lxgw-wenkai-v1.311-regular.woff2'
+    hashed = f"/static/{font}{asset_v(font)}"
+    page = client.get('/', headers=HEADERS).get_data(as_text=True)
+    assert f"url('{hashed}')" in page
+    assert client.get(hashed, headers=HEADERS).headers['Cache-Control'] == 'private, max-age=31536000, immutable'
+    assert font not in (ROOT / 'distill/static/css/distill.css').read_text()
+
+
 def test_progress_round_trip_into_distill_user_db(client, app_env):
     _, content_db, user_db, book_id = app_env
     chapter = content_db.get_chapters(book_id)[1]

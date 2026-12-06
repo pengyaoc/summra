@@ -24,6 +24,12 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='shared/css/reader.css') }}{{ asset_v('shared/css/reader.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='shared/css/listen.css') }}{{ asset_v('shared/css/listen.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/distill.css') }}{{ asset_v('css/distill.css') }}">
+    {# LXGW WenKai v1.311, regular (Fontsource's 500 face). SIL OFL 1.1; see static/fonts/OFL-LXGW-WenKai.txt.
+       Declared here, not in distill.css, so its URL is content-hashed and cached immutable: a bare
+       URL revalidated 7 MB on every load and Chinese titles visibly swapped from the fallback.
+       Loaded only when a title uses Kai. #}
+    {% set kai_font = 'fonts/lxgw-wenkai-v1.311-regular.woff2' %}
+    <style>@font-face{font-family:'Distill Kai';font-style:normal;font-weight:400 500;font-display:swap;src:url('{{ url_for('static', filename=kai_font) }}{{ asset_v(kai_font) }}') format('woff2')}</style>
     <script defer src="{{ url_for('static', filename='js/pwa.js') }}{{ asset_v('js/pwa.js') }}"></script>
     {% endif %}
 </head>

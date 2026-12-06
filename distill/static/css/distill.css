@@ -1,14 +1,7 @@
 /* Distill: library, book page and reader block styling, on the shared tokens. */
 
-/* LXGW WenKai v1.311, regular (Fontsource's 500 face). SIL OFL 1.1;
-   see ../fonts/OFL-LXGW-WenKai.txt. Loaded only when a title uses Kai. */
-@font-face {
-    font-family: 'Distill Kai';
-    font-style: normal;
-    font-weight: 400 500;
-    font-display: swap;
-    src: url('../fonts/lxgw-wenkai-v1.311-regular.woff2') format('woff2');
-}
+/* The 'Distill Kai' @font-face is declared in templates/base.html so its URL
+   carries a content hash and is cached immutable. */
 
 /* Browsing is always warm daylight; the reader keeps its own theme settings. */
 .distill-browse {

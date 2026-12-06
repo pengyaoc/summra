@@ -2,6 +2,16 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-06: Distill Chinese titles flash the fallback font on load
+
+- Status: fixed on `pengyaoc/fulmar`, not yet merged or deployed.
+- Symptom: on pengyaochen.com/distill, Chinese titles sometimes rendered in the fallback face and then swapped to LXGW WenKai.
+- Cause: `@font-face` lived in `distill.css` with a bare relative URL, so the 7.2 MB font got `private, no-cache` (only `?v=`-hashed static URLs are immutable). Every page load revalidated it through Apache/OIDC; with `font-display: swap`, a slow 304 meant the fallback painted first.
+- Fix: moved the `@font-face` into `distill/templates/base.html` with `url_for(...) + asset_v(...)`, so the font is `private, max-age=31536000, immutable`. Hashing the font costs about 1 ms per render.
+- Verified: new `test_kai_font_url_is_content_hashed_so_it_never_revalidates` (red on the old code, green after); `tests/distill` 453 passed; `distill.mjs` e2e exit 0 against a copy of the main DB; Chromium with a persistent profile fetched the font once across two visits.
+- Not fixed: the first visit (or after a font change) still downloads 7.2 MB and swaps once. Subsetting into `unicode-range` chunks would cut that down.
+- Note: the main checkout's venv has an editable install of the main checkout, so pytest from this worktree tested main's code. This worktree now has its own `venv/`.
+
 ## 2026-12-05: Fix flaky `test_pull_db` GitHub CI failure
 
 - Status: merged to `main` and pushed (test-only; no deploy needed).
