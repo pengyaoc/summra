@@ -346,7 +346,9 @@ def install_pairing(app, config, user_db, *, app_id, app_name, env_prefix,
     @bp.after_request
     def secure_response(response):
         response.headers['Cache-Control'] = 'no-store'
-        response.headers['Referrer-Policy'] = 'no-referrer'
+        # Not 'no-referrer': under it browsers send Origin: null on form POSTs and
+        # check_csrf's Origin check refuses them. 'same-origin' still leaks nothing off-site.
+        response.headers['Referrer-Policy'] = 'same-origin'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"

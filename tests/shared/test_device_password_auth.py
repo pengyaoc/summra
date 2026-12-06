@@ -138,3 +138,24 @@ def test_kosync_header_identity(app, password):
     assert identity_from_kosync_headers({'x-auth-user': ALLOWED, 'x-auth-key': key}, store, config).email == ALLOWED
     assert identity_from_kosync_headers({'x-auth-user': ALLOWED, 'x-auth-key': 'bad'}, store, config) is None
     assert identity_from_kosync_headers({}, store, config) is None
+
+
+def test_pairing_pages_let_browsers_send_their_origin(client):
+    # Under 'no-referrer' Chrome serializes a form POST's Origin as "null", so the
+    # Origin check refused every create/revoke from a real browser (403, live 2026-12-06).
+    # 'same-origin' sends the real Origin to this site and still no referrer elsewhere.
+    assert _get(client, '/pair/devices', GOOGLE).headers['Referrer-Policy'] == 'same-origin'
+
+
+def test_create_with_the_sites_real_origin_succeeds(app, client):
+    page = _get(client, '/pair/devices', GOOGLE)
+    created = client.post('/pair/devices', data={'action': 'create_password', 'label': 'Oasis', 'csrf': _csrf(page)},
+                          headers={**GOOGLE, 'Origin': 'https://pengyaochen.com'}, base_url='https://localhost')
+    assert created.status_code == 200
+
+
+def test_create_with_null_origin_is_still_refused(client):
+    page = _get(client, '/pair/devices', GOOGLE)
+    refused = client.post('/pair/devices', data={'action': 'create_password', 'label': 'X', 'csrf': _csrf(page)},
+                          headers={**GOOGLE, 'Origin': 'null'}, base_url='https://localhost')
+    assert refused.status_code == 403
