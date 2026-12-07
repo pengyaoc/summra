@@ -6,9 +6,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import sys
 from contextlib import closing
 from pathlib import Path
-import sys
 
 from distill import config
 from distill.models import DistillDatabase

@@ -1,6 +1,6 @@
 import ast
-from contextlib import closing
 import json
+from contextlib import closing
 from pathlib import Path
 
 from PIL import Image
