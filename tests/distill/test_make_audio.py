@@ -280,3 +280,17 @@ def test_opus_only_with_deploy_is_rejected(live_env):
     with pytest.raises(SystemExit):
         live_run(missing_db, '--all', '--opus-only')
     assert rendered == [] and events == []
+
+
+def test_voice_settings_reads_gateway_keys_without_resolving_them(tmp_path):
+    from shared.audio.make_audio import _voice_settings
+    config = tmp_path / 'deploy.local.env'
+    config.write_text('DISTILL_SIRI_PYTHON=../x/python\n'
+                      'DISTILL_TTS_GATEWAY_URL=http://127.0.0.1:8770\n'
+                      'DISTILL_TTS_GATEWAY_VOICE="warm-a"\n'
+                      'DISTILL_VM_INSTANCE=secret-vm\n')
+    found = _voice_settings(config)
+    assert found['DISTILL_TTS_GATEWAY_URL'] == 'http://127.0.0.1:8770'
+    assert found['DISTILL_TTS_GATEWAY_VOICE'] == 'warm-a'
+    assert found['DISTILL_SIRI_PYTHON'].endswith('/x/python') and found['DISTILL_SIRI_PYTHON'].startswith('/')
+    assert 'DISTILL_VM_INSTANCE' not in found

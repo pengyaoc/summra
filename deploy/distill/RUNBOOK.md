@@ -38,6 +38,7 @@ Gotchas from the first run:
 
 **Chapter audio (Listen).** Audio is rendered on the Mac only (macOS voices), never on the VM.
 - English uses `say` with the system voice (Siri Voice 2). Chinese uses Mandarin Siri Voice 4 at rate 1.0, through InkChinese's `pipeline/siri_tts.py`; set `DISTILL_SIRI_TTS_PATH` / `DISTILL_SIRI_PYTHON` in `deploy.local.env`.
+- Chinese with the warm-a narrator (Qwen3-TTS, 2026-12-07): set `DISTILL_TTS_GATEWAY_URL=http://127.0.0.1:8770` (and optionally `DISTILL_TTS_GATEWAY_VOICE`) in `deploy.local.env`, start `cd ~/Documents/dev/tts-gateway && uv run python -m tts_gateway.server`, then record with `--jobs 1` (the gateway takes one request at a time). The first run needs `--approve-voice` once. Expect about 0.75× real time; keep the Mac awake (`caffeinate -i`).
 - Commands:
   - `venv/bin/python -m shared.audio.make_audio --app distill --book <slug> --dry-run --deploy` estimates the hours from the live site.
   - `... --book <slug> --deploy` records only that book's stale or missing chapters, from the live text, and installs them on the VM (new audio files and rows only). A chapter edited live during the recording is skipped and named. With `--all --deploy` it covers the live library. Without `--deploy`, `make_audio` records into the local test DB (previews).

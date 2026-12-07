@@ -92,9 +92,14 @@ Design: `docs/superpowers/specs/2026-11-07-distill-listen-design.md`. Plan: `doc
   - `SiriEngine`: InkChinese's `pipeline/siri_tts.py`, run in InkChinese's venv (PyObjC) one unit per subprocess. Voice `zh-CN-D`, rate 1.0, 48 kHz.
     - It checks that `zh-CN-D` is in `siri_tts.voices()`, because the private SiriTTSService falls back silently for unknown names.
     - It retries 3 times, then raises `RenderFailed`.
+  - `GatewayEngine` (2026-12-07): used for Chinese when `DISTILL_TTS_GATEWAY_URL` is set (else Siri). It POSTs `{text, voice}` to the local tts-gateway (`~/Documents/dev/tts-gateway`, `python -m tts_gateway.server`, `127.0.0.1:8770`) and gets a 24 kHz 16-bit WAV. Voice `DISTILL_TTS_GATEWAY_VOICE`, default `warm-a`; voice id `gateway:warm-a`.
+    - The gateway clones a fixed reference clip with Qwen3-TTS 0.6B Base (MLX), normalizes the text (numbers, ranges, glosses), splits it into pieces of at most 90 characters and retries a piece whose pace is outside 2.5–7 chars/s with the next seed. Sampling is seeded, so identical text gives identical audio (`repeatable = True`).
+    - A 404 (unknown voice) raises `VoiceUnavailable` at once; connection failures retry 3 times, then `RenderFailed`.
+    - It serves one request at a time, so use `--jobs 1`. Measured on the M1 Pro: about 0.75× real time (RTF), peak about 8 GB.
   - `check_reference` renders a fixed sentence and compares it with `<db dir>/distill-voice-refs/<engine>.json`, which is gitignored.
     - `say` must match the sha256 of its PCM.
     - Siri must match duration within ±2%, since its output is not byte-repeatable (3,500 vs 3,520 ms).
+    - The gateway must match the sha256 of its PCM, like `say`.
 - **Assembly** (`shared/audio/assemble.py`):
   - Each part is rendered and joined with silence: 350 ms between units and after the title, 250 ms between list items.
   - `compute_timings` gives each unit's start and end in ms from exact frame counts.
@@ -130,7 +135,7 @@ Design: `docs/superpowers/specs/2026-11-07-distill-listen-design.md`. Plan: `doc
     - The VM must have `live_audio` and `backup --name` (`deploy_code`) before the Mac uses this.
   - Renders only stale or missing chapters, so runs can resume. Stops a book on its first failure. Each render saves one Opus file.
   - `--opus-only` converts AAC-only chapters to Opus 24 (no voices, no rendering).
-  - Siri paths come from `DISTILL_SIRI_TTS_PATH` / `DISTILL_SIRI_PYTHON` in `deploy/distill/deploy.local.env`.
+  - Siri paths come from `DISTILL_SIRI_TTS_PATH` / `DISTILL_SIRI_PYTHON` in `deploy/distill/deploy.local.env`; the gateway from `DISTILL_TTS_GATEWAY_URL` / `DISTILL_TTS_GATEWAY_VOICE` (taken as written).
   - Measured speed: `say` about 3.7× real time per process; Siri about 5×.
 - **Routes:**
   - `GET /books/<slug>/audio/<chapter_id>.m4a`: login required. Serves `deploy_key` (Opus), else an older chapter's AAC `storage_key`, as `audio/mp4`. `send_file(conditional=True)` handles Range, giving 206 or 416. `Cache-Control: private, no-cache` with the served file's key as ETag, because the URL stays the same across re-renders. Stale or missing audio returns 404.

@@ -172,7 +172,7 @@ Server-side summarization, file upload in the browser, multiple users beyond the
 **User story:** As the owner, I want to listen to a summary on my iPhone and switch between listening and reading at the same spot, so that I can keep going while walking or driving, and still find my place after iOS closes the app.
 
 - **Audio:** made ahead of time on the owner's Mac.
-  - English uses the Mac's system voice (`say`, Siri Voice 2). Chinese uses Mandarin Siri Voice 4 at rate 1.0.
+  - English uses the Mac's system voice (`say`, Siri Voice 2). Chinese uses Mandarin Siri Voice 4 at rate 1.0, or, from 2026-12-07, the warm-a narrator (a warm female audiobook voice, Qwen3-TTS on the Mac) when the tts-gateway is configured. Books already recorded with Siri keep that audio until their text changes.
   - Each chapter reads its title, then paragraphs, headings, quotes, lists and key points. Tables and images (captions included) are skipped.
 - **Listen:** a headphones button in the reader toolbar starts at the paragraph at the top of the page. If audio was paused anywhere on the page on screen, it resumes at the paused second instead (before 2026-11-14 only when paused in the top paragraph). With sentence timings, a page whose top paragraph runs on from the page before starts at the first sentence that begins on the page. The button appears only when the book has audio.
 - **Audio follows you (2026-11-09):** audio keeps playing while you browse the library, open a book page or read another book, on phone and desktop. Distill pages load in place, and Back and direct links still work.

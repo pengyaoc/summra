@@ -1,13 +1,16 @@
-"""macOS voices for chapter audio: `say` (English) and Siri Voice 4 (Chinese).
+"""Voices for chapter audio: `say` (English); Chinese through the local tts-gateway when
+configured, else Siri Voice 4.
 
-Neither engine may fall back to another voice silently: Siri must list the voice,
-and every run first matches a reference clip recorded when the owner approved it.
+No engine may fall back to another voice silently: Siri must list the voice, the gateway
+must know it, and every run first matches a reference clip recorded when the owner approved it.
 """
 import hashlib
 import json
 import re
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 import wave
 from pathlib import Path
 from typing import NamedTuple, Protocol
@@ -178,9 +181,42 @@ class SiriEngine:
         raise RenderFailed(f'Siri failed {ATTEMPTS} times: {error}')
 
 
+class GatewayEngine:
+    """A narrator voice served by the local tts-gateway (~/Documents/dev/tts-gateway): Qwen3-TTS
+    cloning a fixed reference clip. The gateway normalizes, splits and paces the text itself, and
+    seeds its sampling, so identical text gives identical audio."""
+    name, lang, repeatable = 'gateway', 'zh', True
+
+    def __init__(self, url: str, voice: str = 'warm-a'):
+        self.url, self.voice = url.rstrip('/'), voice
+
+    def voice_id(self) -> str:
+        return f'gateway:{self.voice}'
+
+    def render(self, text: str, out_wav: Path) -> Rendered:
+        body = json.dumps({'text': text, 'voice': self.voice}).encode('utf-8')
+        error = None
+        for _ in range(ATTEMPTS):
+            request = urllib.request.Request(f'{self.url}/synthesize', data=body,
+                                             headers={'Content-Type': 'application/json'})
+            try:
+                with urllib.request.urlopen(request, timeout=_timeout(text) * 3) as response:
+                    Path(out_wav).write_bytes(response.read())
+                return _wav_info(Path(out_wav))
+            except urllib.error.HTTPError as failure:
+                if failure.code == 404:
+                    raise VoiceUnavailable(f'tts-gateway has no voice {self.voice!r}')
+                error = failure
+            except (urllib.error.URLError, TimeoutError, ConnectionError, wave.Error) as failure:
+                error = failure
+        raise RenderFailed(f'tts-gateway failed {ATTEMPTS} times at {self.url}: {error}')
+
+
 def engine_for(lang: str, settings: dict) -> Engine:
     if lang == 'en':
         return SayEngine()
+    if lang == 'zh' and settings.get('DISTILL_TTS_GATEWAY_URL'):
+        return GatewayEngine(settings['DISTILL_TTS_GATEWAY_URL'], settings.get('DISTILL_TTS_GATEWAY_VOICE') or 'warm-a')
     if lang == 'zh':
         return SiriEngine(Path(settings['DISTILL_SIRI_TTS_PATH']), Path(settings['DISTILL_SIRI_PYTHON']))
     raise ValueError(f'No audio voice for language {lang!r}')

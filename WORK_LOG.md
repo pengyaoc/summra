@@ -2,6 +2,14 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-07: Chinese audio through a local Qwen narrator (tts-gateway)
+
+- Status: in progress. Code on `pengyaoc/brant`; recording `yuanquan-zhengyi` (52 chapters, ~4.3 h) next.
+- Why: Siri's Mandarin sounds unnatural. Benchmarked local engines in `~/Documents/dev/tts-gateway` (Siri, Qwen3-TTS 0.6B/1.7B, CosyVoice 3, Kokoro-zh, Matcha, MeloTTS) on 10 library paragraphs; owner picked a designed narrator, warm-a: Qwen 1.7B VoiceDesign made a reference clip, Qwen 0.6B Base clones it (0.6B ignores style instructions).
+- Added `GatewayEngine` (`shared/audio/engines.py`): Chinese goes to `POST http://127.0.0.1:8770/synthesize` when `DISTILL_TTS_GATEWAY_URL` is set. The gateway normalizes text, splits to <=90 chars, seeds sampling (byte-repeatable, so the sha256 voice check works) and retries off-pace pieces. `_voice_settings` reads the gateway keys as written.
+- Tests: 7 new (engine choice, request body, 404 -> `VoiceUnavailable`, retries when down, settings); full suite 1,622 passed.
+- Docs: `docs/distill/ERD.md`, `docs/distill/PRD.md`, `docs/shared/ERD.md`, RUNBOOK, `deploy.local.env.example`.
+
 ## 2026-12-06 — Transactional Distill book/audio deletion CLI and Alpha extraction
 
 - Extracted the public equity-research app (`alpha/`, `deploy/alpha/`, `docs/alpha/`, `skills/alpha-research/`, `tests/alpha/`, `tests/e2e/alpha.mjs`) into its own standalone public GitHub repository `pengyaoc/alpha` (`/Users/pengyao/Documents/dev/alpha`).

@@ -32,18 +32,22 @@ CHAPTER_ERRORS = (RenderFailed, RuntimeError, ValueError, OSError)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPO_ROOT / 'deploy' / 'distill' / 'deploy.local.env'
-SIRI_KEYS = ('DISTILL_SIRI_TTS_PATH', 'DISTILL_SIRI_PYTHON')
+SIRI_KEYS = ('DISTILL_SIRI_TTS_PATH', 'DISTILL_SIRI_PYTHON')  # paths, resolved against the repo root
+GATEWAY_KEYS = ('DISTILL_TTS_GATEWAY_URL', 'DISTILL_TTS_GATEWAY_VOICE')  # taken as written
 
 
 def _voice_settings(path: Path) -> dict:
-    """The Chinese voice's paths from the local settings file, resolved against the repo root."""
+    """The Chinese voice settings from the local settings file (Siri paths resolved, gateway keys as is)."""
     if not Path(path).is_file():
         return {}
     found = {}
     for line in Path(path).read_text(encoding='utf-8').splitlines():
         key, _, value = line.partition('=')
-        if key.strip() in SIRI_KEYS and value.strip():
-            found[key.strip()] = str((REPO_ROOT / value.strip().strip('"\'')).resolve())
+        key, value = key.strip(), value.strip().strip('"\'')
+        if key in SIRI_KEYS and value:
+            found[key] = str((REPO_ROOT / value).resolve())
+        elif key in GATEWAY_KEYS and value:
+            found[key] = value
     return found
 
 

@@ -1,5 +1,7 @@
+import http.server
 import json
 import subprocess
+import threading
 import wave
 from pathlib import Path
 
@@ -7,7 +9,7 @@ import pytest
 
 from shared.audio import engines
 from shared.audio.engines import (
-    RenderFailed, Rendered, SayEngine, SiriEngine, VoiceMismatch, VoiceUnavailable,
+    GatewayEngine, RenderFailed, Rendered, SayEngine, SiriEngine, VoiceMismatch, VoiceUnavailable,
     check_reference, engine_for,
 )
 
@@ -210,3 +212,69 @@ def test_siri_refuses_a_piece_that_reached_the_cutoff(monkeypatch, tmp_path):
     _fake_siri(monkeypatch, lambda text: 26)
     with pytest.raises(RenderFailed, match='cut'):
         SiriEngine(Path('/x/pipeline'), Path('/x/python')).render('你好。', tmp_path / 'a.wav')
+
+
+# --- tts-gateway (local Qwen narrator over HTTP) ---------------------------------
+
+
+GATEWAY = {**SETTINGS, 'DISTILL_TTS_GATEWAY_URL': 'http://127.0.0.1:8770', 'DISTILL_TTS_GATEWAY_VOICE': 'warm-a'}
+
+
+@pytest.fixture
+def fake_gateway(tmp_path):
+    """A stand-in for the gateway: records requests, answers with a 24 kHz WAV or an error."""
+    wav = tmp_path / 'reply.wav'
+    write_wav(wav, b'\x00\x00' * 2400, rate=24000)
+    state = {'requests': [], 'status': 200}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            state['requests'].append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+            body = wav.read_bytes() if state['status'] == 200 else b'{"error": "x"}'
+            self.send_response(state['status'])
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    state['url'] = f'http://127.0.0.1:{server.server_address[1]}'
+    yield state
+    server.shutdown()
+
+
+def test_engine_for_zh_uses_gateway_when_configured():
+    engine = engine_for('zh', GATEWAY)
+    assert isinstance(engine, GatewayEngine)
+    assert (engine.name, engine.lang, engine.repeatable, engine.voice_id()) == ('gateway', 'zh', True, 'gateway:warm-a')
+
+
+def test_engine_for_zh_gateway_voice_defaults_to_warm_a():
+    settings = {k: v for k, v in GATEWAY.items() if k != 'DISTILL_TTS_GATEWAY_VOICE'}
+    assert engine_for('zh', settings).voice_id() == 'gateway:warm-a'
+
+
+def test_engine_for_en_ignores_gateway():
+    assert isinstance(engine_for('en', GATEWAY), SayEngine)
+
+
+def test_gateway_render_posts_text_and_voice(fake_gateway, tmp_path):
+    rendered = GatewayEngine(fake_gateway['url'], 'warm-a').render('你好。', tmp_path / 'out.wav')
+    assert fake_gateway['requests'] == [('/synthesize', {'text': '你好。', 'voice': 'warm-a'})]
+    assert (rendered.duration_ms, rendered.sample_rate) == (100, 24000)
+
+
+def test_gateway_unknown_voice_fails_at_once(fake_gateway, tmp_path):
+    fake_gateway['status'] = 404
+    with pytest.raises(VoiceUnavailable):
+        GatewayEngine(fake_gateway['url'], 'nobody').render('你好。', tmp_path / 'out.wav')
+    assert len(fake_gateway['requests']) == 1
+
+
+def test_gateway_down_retries_then_fails(tmp_path):
+    engine = GatewayEngine('http://127.0.0.1:9', 'warm-a')  # nothing listens on the discard port
+    with pytest.raises(RenderFailed, match='3 times'):
+        engine.render('你好。', tmp_path / 'out.wav')
