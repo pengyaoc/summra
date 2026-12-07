@@ -3,6 +3,13 @@
 > Split out of `docs/PRD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## 2026-12-06 — Transactional book & audio deletion CLI (`delete_book.py`)
+
+Added a local/operator cleanup CLI (`distill/scripts/delete_book.py`) so retired entries (such as the seven equity-research entries ported to the standalone Alpha repository `pengyaoc/alpha`) can be removed cleanly from a Distill database along with their chapters, Listen audio files, images, and orphaned media blobs.
+
+- Supports `--dry-run` preview before deleting, `--prune-media` (with `--grace-seconds`) to garbage-collect unreferenced audio/image blobs, and `--db` / `--media-dir` to target a specific Distill store.
+- Public equity-research UI/hosting moved out of Summra to `https://github.com/pengyaoc/alpha`.
+
 ## 2026-12-05 — Read Distill books in KOReader
 
 On a Kindle running KOReader, add the catalog `https://pengyaochen.com/distill/opds` with your email and a KOReader device password (made on `/distill/pair/devices`, see `docs/shared/PRD.md`).

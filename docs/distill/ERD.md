@@ -3,6 +3,12 @@
 > Split out of `docs/ERD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## 2026-12-06 — Book deletion script (`distill/scripts/delete_book.py`)
+
+- Removes one or more Distill slugs in a single transaction: deletes `reader_unit` rows tied to the book's chapters, then deletes the `books` row (cascading `chapters`, `chapter_audio`, `images`, `cover_thumbnails`, `reader_version`, and `reader_revision`).
+- Runs `PRAGMA quick_check` and `PRAGMA foreign_key_check` after committing; optionally refreshes the metadata backup and invokes `media_transfer.prune_media` (`--prune-media`).
+- CLI options are `--db`, `--media-dir`, `--dry-run`, `--prune-media`, and `--grace-seconds`. Python 3.11 AST compatibility and end-to-end deletion + media pruning are tested in `tests/distill/test_delete_book.py`.
+
 ## 2026-12-05 — KOReader catalog (`distill/opds_routes.py`, `distill/epub_export.py`)
 
 - `distill_epub_book(db, book_id)`: every chapter (Overview and Sources included) becomes an `EpubChapter`; each block becomes one element with id `u<chapter_id>-<block index>`, the reader's `summary` unit. Images referenced by `image` blocks and the cover are read from the media store (`get_image`) and downscaled to at most 1400 px. Identifier `urn:distill:<slug>`.

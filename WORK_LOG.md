@@ -2,6 +2,12 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-06 — Transactional Distill book/audio deletion CLI and Alpha extraction
+
+- Extracted the public equity-research app (`alpha/`, `deploy/alpha/`, `docs/alpha/`, `skills/alpha-research/`, `tests/alpha/`, `tests/e2e/alpha.mjs`) into its own standalone public GitHub repository `pengyaoc/alpha` (`/Users/pengyao/Documents/dev/alpha`).
+- Added `distill/scripts/delete_book.py` and `tests/distill/test_delete_book.py` so legacy Distill equity-research books and audio can be cleanly removed locally (`--dry-run`, `--prune-media`, `--grace-seconds`, `--db`, `--media-dir`). Merged to `main` and pushed (not yet run against live Distill).
+- Documented `delete_book.py` in `docs/distill/PRD.md` and `docs/distill/ERD.md`.
+
 ## 2026-12-06: Distill Chinese titles flash the fallback font on load
 
 - Status: live (2026-12-06). `f06285f` pushed to `main`; `deploy_code` moved the VM `153ecde` → `f06285f` and restarted Distill. Live check in Chrome: the page references `...woff2?v=4254741224`, served 200 `private, max-age=31536000, immutable`, Kai face loaded.
