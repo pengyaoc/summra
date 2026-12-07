@@ -4,7 +4,9 @@
 
 ## 2026-12-07: Chinese audio through a local Qwen narrator (tts-gateway)
 
-- Status: in progress. Code on `pengyaoc/brant`; recording `yuanquan-zhengyi` (52 chapters, ~4.3 h) next.
+- Status: live (2026-12-07). `b4f874f` on `main`, `deploy_code` moved the VM to it. `yuanquan-zhengyi` (圆圈正义) recorded with warm-a: all 52 chapters installed (`make_audio --deploy`, `--jobs 1`; RTF ~0.6 on content chapters, 1.15 on the Source chapter), and a dry run says nothing is left to record.
+- Incident: chapter 2797 (Source: URLs, ISBNs, English credits) first failed. A runaway Qwen take generated up to the 2,048-token default on every seed, so the request outlived the client timeout 3 times. The other 51 chapters were sent and verified. Fixed in tts-gateway `5815a9c` (tokens capped per piece at the slowest accepted pace plus 2 s; a piece no seed reads at a normal pace is re-read clause by clause), then re-recorded 2797 alone. The voice check still matched byte for byte.
+- Quality check: of 1,567 sentences in the content chapters none had an abnormal pace (28 needed a seed retry). In the Source chapter 18 of 120 read fast by raw character count, mostly URLs/ISBNs/English; URLs are read aloud awkwardly (also true with Siri). Follow-up: skip URLs in `spoken.py`.
 - Why: Siri's Mandarin sounds unnatural. Benchmarked local engines in `~/Documents/dev/tts-gateway` (Siri, Qwen3-TTS 0.6B/1.7B, CosyVoice 3, Kokoro-zh, Matcha, MeloTTS) on 10 library paragraphs; owner picked a designed narrator, warm-a: Qwen 1.7B VoiceDesign made a reference clip, Qwen 0.6B Base clones it (0.6B ignores style instructions).
 - Added `GatewayEngine` (`shared/audio/engines.py`): Chinese goes to `POST http://127.0.0.1:8770/synthesize` when `DISTILL_TTS_GATEWAY_URL` is set. The gateway normalizes text, splits to <=90 chars, seeds sampling (byte-repeatable, so the sha256 voice check works) and retries off-pace pieces. `_voice_settings` reads the gateway keys as written.
 - Tests: 7 new (engine choice, request body, 404 -> `VoiceUnavailable`, retries when down, settings); full suite 1,622 passed.
