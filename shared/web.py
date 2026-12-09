@@ -5,12 +5,17 @@ import os
 import zlib
 from pathlib import Path
 
-from flask import Flask, request
+from flask import Flask, current_app, request
 from jinja2 import ChoiceLoader, FileSystemLoader
 
 from shared.kindle.hyphenate import hyphenate_html
 
 SHARED_TEMPLATES = Path(__file__).resolve().parent / 'templates'
+
+
+def get_content_db():
+    """The content database configured by the active app factory."""
+    return current_app.config['CONTENT_DB']
 
 
 class PrefixMiddleware:

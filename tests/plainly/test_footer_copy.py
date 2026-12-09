@@ -17,15 +17,16 @@ from flask import render_template
 def client():
     """Flask test client. Imported lazily so the app boots inside the test."""
     from plainly import app_base
-    return app_base.app.test_client()
+    return app_base.create_app().test_client()
 
 
 @pytest.fixture
 def app_ctx():
     """Request context — needed because index.html calls url_for() for static assets."""
     from plainly import app_base
-    with app_base.app.test_request_context('/'):
-        yield app_base.app
+    app = app_base.create_app()
+    with app.test_request_context('/'):
+        yield app
 
 
 def test_footer_on_homepage_leads_with_plain_english(client):

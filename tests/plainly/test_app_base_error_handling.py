@@ -2,7 +2,7 @@
 
 1. get_author()/get_author_books() reference `author_name` inside their
    `except` blocks, but it is only assigned inside the `try`. If
-   slug_to_author_name() (which hits the DB) raises before that assignment
+   get_author_by_slug() (which hits the DB) raises before that assignment
    completes, the except handler itself raises UnboundLocalError instead of
    returning the intended JSON 500 — turning a clean error response into an
    unhandled crash.
@@ -20,20 +20,16 @@ import pytest
 @pytest.fixture
 def client():
     from plainly import app_base
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app()
+    app.testing = True
+    return app.test_client()
 
 
 def test_get_author_returns_json_500_when_lookup_raises(client):
-    """Reproduces the bug: slug_to_author_name() raising must not crash the
+    """Reproduces the bug: get_author_by_slug() raising must not crash the
     except handler with UnboundLocalError. The response must be the intended
     clean JSON 500, not an unhandled exception."""
-    # The authors.py blueprint reads plainly.routes.common.db (injected by
-    # app_base.py at import time), not app_base.db directly — see
-    # plainly/routes/common.py.
-    from plainly.routes import common
-
-    with patch.object(common.db, 'get_all_authors', side_effect=RuntimeError("db exploded")):
+    with patch.object(client.application.config['CONTENT_DB'], 'get_author_by_slug', side_effect=RuntimeError("db exploded")):
         resp = client.get('/api/authors/some-author')
 
     assert resp.status_code == 500
@@ -43,9 +39,7 @@ def test_get_author_returns_json_500_when_lookup_raises(client):
 
 
 def test_get_author_books_returns_json_500_when_lookup_raises(client):
-    from plainly.routes import common
-
-    with patch.object(common.db, 'get_all_authors', side_effect=RuntimeError("db exploded")):
+    with patch.object(client.application.config['CONTENT_DB'], 'get_author_by_slug', side_effect=RuntimeError("db exploded")):
         resp = client.get('/api/authors/some-author/books')
 
     assert resp.status_code == 500

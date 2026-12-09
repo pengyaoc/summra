@@ -3,6 +3,28 @@
 > Split out of `docs/ERD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## Reference design
+
+Distill's Flask factory binds its own content and user stores and requires allow-listed auth in production. Owner pages, chapter images, Listen and OPDS use that content store. Identity, progress, the Kindle surface and KOReader use the shared platform under this app's access policy.
+
+| Entity | Identity and relationships |
+|---|---|
+| `books` | Stable ID and unique slug, title, author, language, category labels, source metadata, optional cover image and import metadata. |
+| `chapters` | Stable ID and unique `(book_id, ordinal)`. Stores ordered blocks, chapter title and optional part label. The overview is ordinal zero. The optional Source chapter is last. |
+| `images` | Unique `(book_id, name)`, MIME and content-addressed storage key. A book points to the selected cover image. |
+| `cover_thumbnails` | Unique `(image_id, format)`. Versioned AVIF, WebP and JPEG variants use the shared media store. |
+| Reader index and audio | Derived reader data uses the shared schema and summary mode. A published audio row relates to a chapter ID and validates against the spoken content. |
+| User records | Separate database owns the identity, progress projections, sync state and historical EPUB build maps. |
+
+### Import and delivery
+
+- Validate versioned `book.json`, chapter/part types, structured blocks and referenced images before writing. Import normalizes TOC titles and leaves the source folder intact. The database owns the published representation.
+- Import upserts the book by slug and chapters by ordinal, preserving IDs for those ordinals. It replaces image metadata transactionally after obtaining its media bytes. On a failed import the previous metadata remains readable. Superseded or unreferenced media can be reclaimed by the existing prune command.
+- Generate the OPDS EPUB from the reader's summary chapters. Its cache fingerprint includes current chapter text and titles, book metadata including language and cover selection, and named image storage keys. A TOC repair or cover change refreshes the next download. The authenticated illustration route returns 404 for an unknown book or image.
+- The legacy HTML-to-folder converter remains an operator tool for reproducible imports. It is outside the running application. Deployment verifies and stages media before applying database changes.
+
+The dated sections below record the implementation and release history.
+
 ## 2026-12-06 — Book deletion script (`distill/scripts/delete_book.py`)
 
 - Removes one or more Distill slugs in a single transaction: deletes `reader_unit` rows tied to the book's chapters, then deletes the `books` row (cascading `chapters`, `chapter_audio`, `images`, `cover_thumbnails`, `reader_version`, and `reader_revision`).
@@ -13,7 +35,7 @@
 
 - `distill_epub_book(db, book_id)`: every chapter (Overview and Sources included) becomes an `EpubChapter`; each block becomes one element with id `u<chapter_id>-<block index>`, the reader's `summary` unit. Images referenced by `image` blocks and the cover are read from the media store (`get_image`) and downscaled to at most 1400 px. Identifier `urn:distill:<slug>`.
 - Routes, all `@login_required` and listed in `install_pairing(device_password_endpoints=opds_routes.ENDPOINTS)`, so KOReader reaches them with HTTP Basic (email + device password): `/opds` (acquisition feed, newest import first), `/opds/books/<slug>.epub`, `/opds/covers/<slug>.jpg` (the JPEG cover thumbnail, else the original cover). Responses are `private, no-cache` (covers `private, max-age=3600`).
-- Cache: env `DISTILL_EPUB_CACHE_DIR`, else `<db stem>-epub-cache` beside `DISTILL_DB` (prod `/opt/summra/data/distill-epub-cache`, inside the service's `ReadWritePaths`). Key: `FORMAT_VERSION`, `books.content_checksum` (text only) and every image's storage key.
+- Cache location is `DISTILL_EPUB_CACHE_DIR` or `<db stem>-epub-cache` beside `DISTILL_DB`. Production uses `/opt/summra/data/distill-epub-cache`. The key covers the EPUB format version, current reader text checksum, book metadata and image keys.
 - Apache: `/distill/opds` skips Google sign-in (see `deploy/distill/distill.conf`); the app checks the password.
 - Tests: `tests/distill/test_epub_export.py`, `tests/distill/test_opds_routes.py`.
 

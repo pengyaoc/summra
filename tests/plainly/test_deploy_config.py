@@ -7,11 +7,9 @@ gunicorn bind address/thread count must be overridable via environment
 variables rather than hardcoded, so one committed gunicorn_config.py works
 both standalone (port 5000) and cohosted (port 5001).
 """
-import importlib
 import os
 from pathlib import Path
 
-import pytest
 
 
 def test_user_database_path_resolves_under_data_dir():
@@ -33,20 +31,11 @@ def test_user_database_path_resolves_under_data_dir():
 def test_user_database_uses_configured_path():
     """app_base.py's UserDatabase() call site must pass config.USER_DATABASE_PATH
     explicitly rather than relying on the class's repo-root default."""
-    from shared.auth.user_models import UserDatabase
+    from plainly import app_base, config
 
-    db = UserDatabase.__init__
-    # Inspect app_base's actual call site behavior by importing it fresh and
-    # checking the resulting user_db.db_path, not just the class default.
-    from plainly import config
-
-    # `from plainly import app_base` risks returning a stale cached
-    # attribute rather than the module in sys.modules if another test popped
-    # it; import_module always resolves the real sys.modules entry.
-    app_base = importlib.import_module("plainly.app_base")
-
-    assert app_base.user_db.db_path == config.USER_DATABASE_PATH, (
-        f"app_base.user_db.db_path is {app_base.user_db.db_path!r}, expected "
+    user_db = app_base.create_app().extensions['reader_user_db']
+    assert user_db.db_path == config.USER_DATABASE_PATH, (
+        f"User database path is {user_db.db_path!r}, expected "
         f"{config.USER_DATABASE_PATH!r} — the UserDatabase() call site in "
         "app_base.py must pass config.USER_DATABASE_PATH explicitly."
     )

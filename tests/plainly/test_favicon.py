@@ -6,7 +6,7 @@ import pytest
 @pytest.fixture
 def client():
     from plainly import app_base
-    return app_base.app.test_client()
+    return app_base.create_app().test_client()
 
 
 def test_page_links_svg_favicon(client):

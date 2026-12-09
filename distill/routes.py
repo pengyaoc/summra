@@ -20,6 +20,7 @@ from flask import (
 
 from shared.auth.pchauth.flask_adapter import login_required
 from shared.progress.routes import library_cards
+from shared.web import get_content_db
 
 bp = Blueprint('distill', __name__)
 
@@ -107,10 +108,6 @@ def minutes_left(total_minutes, percent) -> int:
     return max(1, math.ceil(total_minutes * (100 - (percent or 0)) / 100))
 
 
-def _db():
-    return current_app.config['CONTENT_DB']
-
-
 def _not_found_page():
     return render_template('not_found.html'), 404
 
@@ -184,7 +181,7 @@ def library_return():
 @bp.route('/')
 @login_required
 def library():
-    db = _db()
+    db = get_content_db()
     books = newest_first(db)
     categories = sorted({category for book in books for category in book_categories(book)})
     query = request.args.get('q', '').strip()
@@ -231,10 +228,10 @@ def library():
 @bp.route('/books/<slug>')
 @login_required
 def book_page(slug):
-    book = _db().get_book_by_slug(slug)
+    book = get_content_db().get_book_by_slug(slug)
     if not book:
         return _not_found_page()
-    outline = _db().get_chapter_outline(book['id'])
+    outline = get_content_db().get_chapter_outline(book['id'])
     card = _card_for(book['id'])
     toc = []  # [(part_title, [chapter, ...])] in reading order
     for chapter in outline:
@@ -243,7 +240,7 @@ def book_page(slug):
         toc[-1][1].append(chapter)
     # Only the overview is read for the short jacket excerpt; never load the
     # entire book or construct its reader manifest for the details page.
-    overview = _db().get_chapter(book['id'], 0)
+    overview = get_content_db().get_chapter(book['id'], 0)
     paragraphs = [block['text'] for block in (overview or {}).get('blocks', [])
                   if block.get('type') == 'p' and block.get('text', '').strip()]
     # An edition/title line often precedes the actual introductory paragraph.
@@ -259,22 +256,22 @@ def book_page(slug):
     return render_template(
         'book.html', book=book, toc=toc, card=card, excerpt=excerpt,
         active_part=active_part, section_count=len(outline), categories=book_categories(book),
-        label=progress_label(card, _db().count_chapters(book['id'])),
+        label=progress_label(card, get_content_db().count_chapters(book['id'])),
         percent=card['furthest_percentage'] if card else 0, return_url=library_return(),
-        minutes=reading_estimates(_db(), [book])[book['id']])
+        minutes=reading_estimates(get_content_db(), [book])[book['id']])
 
 
 @bp.route('/books/<slug>/read')
 @login_required
 def reader(slug):
-    book = _db().get_book_by_slug(slug)
+    book = get_content_db().get_book_by_slug(slug)
     return render_template('reader.html', book=book, return_url=library_return()) if book else _not_found_page()
 
 
 @bp.route('/books/<slug>/images/<name>')
 @login_required
 def book_image(slug, name):
-    db = current_app.config['CONTENT_DB']
+    db = get_content_db()
     book = db.get_book_by_slug(slug)
     image = db.get_image(book['id'], name) if book else None
     if not image:
@@ -293,7 +290,7 @@ def book_image(slug, name):
 def cover_thumbnail(slug, token, fmt):
     if fmt not in ('avif', 'webp', 'jpg'):
         abort(404)
-    image = _db().get_cover_thumbnail(slug, token, fmt)
+    image = get_content_db().get_cover_thumbnail(slug, token, fmt)
     if not image:
         abort(404)
     mime, data = image

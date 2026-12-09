@@ -14,15 +14,13 @@ import pytest
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
     for i in range(40):  # enough rows for /api/books to exceed the size floor
         bid = db.add_book(title=f'Book {i:02d}', author='Author', filename=f'{i}.txt', full_text='x')
         db.update_book_slug(bid, f'book-{i:02d}')
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 GZ = {'Accept-Encoding': 'gzip, deflate, br'}

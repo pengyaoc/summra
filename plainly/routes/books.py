@@ -6,6 +6,7 @@ import logging
 
 from flask import Blueprint, jsonify
 
+from plainly import config
 from plainly.routes import common
 
 logger = logging.getLogger(__name__)
@@ -16,15 +17,13 @@ bp = Blueprint('books', __name__)
 @bp.route('/api/books', methods=['GET'])
 def get_books():
     """Get all books"""
-    db = common.db
+    db = common.content_db()
     try:
         books = db.get_all_books()
 
-        # Convert cover image paths to URLs for frontend
         for book in books:
-            if book.get('cover_image_url') and not book['cover_image_url'].startswith('http'):
-                # It's a local path, prepend /static/
-                book['cover_image_url'] = f"/static/{book['cover_image_url']}"
+            if 'cover_image_url' in book:
+                book['cover_image_url'] = common.cover_url(book['cover_image_url'])
 
         return jsonify({
             'success': True,
@@ -41,7 +40,7 @@ def get_books():
 @bp.route('/api/books/<int:book_id>', methods=['GET'])
 def get_book(book_id):
     """Get book details"""
-    db = common.db
+    db = common.content_db()
     try:
         book = db.get_book(book_id)
         if not book:
@@ -51,12 +50,9 @@ def get_book(book_id):
             }), 404
 
         # Don't return full text in API response (too large)
-        book_data = {k: v for k, v in book.items() if k != 'full_text'}
-
-        # Convert cover image path to URL for frontend
-        if book_data.get('cover_image_url') and not book_data['cover_image_url'].startswith('http'):
-            # It's a local path, prepend /static/
-            book_data['cover_image_url'] = f"/static/{book_data['cover_image_url']}"
+        book_data = dict(book)
+        if 'cover_image_url' in book_data:
+            book_data['cover_image_url'] = common.cover_url(book_data['cover_image_url'])
 
         return jsonify({
             'success': True,
@@ -73,7 +69,7 @@ def get_book(book_id):
 @bp.route('/api/books/<int:book_id>/summary/<summary_type>', methods=['GET'])
 def get_summary(book_id, summary_type):
     """Get summary for a book"""
-    db = common.db
+    db = common.content_db()
     try:
         # Validate summary type
         if summary_type not in ['concise', 'medium', 'comprehensive', 'full']:
@@ -117,11 +113,7 @@ def get_summary(book_id, summary_type):
 
             # Add cover image if available
             if book.get('cover_image_url'):
-                cover_url = book['cover_image_url']
-                if not cover_url.startswith('http'):
-                    # It's a local path, prepend /static/
-                    cover_url = f"/static/{cover_url}"
-                book_data['cover_image_url'] = cover_url
+                book_data['cover_image_url'] = common.cover_url(book['cover_image_url'])
 
             # Check if audio exists for the summary
             has_audio = False
@@ -178,11 +170,7 @@ def get_summary(book_id, summary_type):
 
         # Add cover image if available
         if book.get('cover_image_url'):
-            cover_url = book['cover_image_url']
-            if not cover_url.startswith('http'):
-                # It's a local path, prepend /static/
-                cover_url = f"/static/{cover_url}"
-            book_data['cover_image_url'] = cover_url
+            book_data['cover_image_url'] = common.cover_url(book['cover_image_url'])
 
         # Check if audio exists for this summary
         has_audio = False
@@ -219,7 +207,7 @@ def get_summary(book_id, summary_type):
 @bp.route('/api/books/<int:book_id>/chapters', methods=['GET'])
 def get_chapters(book_id):
     """Get chapter metadata only (optimized for chapter list display)"""
-    db = common.db
+    db = common.content_db()
     try:
         book = db.get_book(book_id)
         if not book:
@@ -246,11 +234,7 @@ def get_chapters(book_id):
 
         # Add cover image if available
         if book.get('cover_image_url'):
-            cover_url = book['cover_image_url']
-            if not cover_url.startswith('http'):
-                # It's a local path, prepend /static/
-                cover_url = f"/static/{cover_url}"
-            book_data['cover_image_url'] = cover_url
+            book_data['cover_image_url'] = common.cover_url(book['cover_image_url'])
 
         return jsonify({
             'success': True,
@@ -271,7 +255,7 @@ def get_chapters(book_id):
 @bp.route('/api/books/<int:book_id>/chapters/<int:chapter_number>', methods=['GET'])
 def get_chapter_detail(book_id, chapter_number):
     """Get full details for a specific chapter (summary and full text)"""
-    db = common.db
+    db = common.content_db()
     try:
         book = db.get_book(book_id)
         if not book:
@@ -311,5 +295,5 @@ def get_summary_configs():
     """Get available summary configurations"""
     return jsonify({
         'success': True,
-        'configs': common.config.SUMMARY_CONFIGS
+        'configs': config.SUMMARY_CONFIGS
     })

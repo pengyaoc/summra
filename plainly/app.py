@@ -1,6 +1,6 @@
 """
 Development Flask application.
-Imports common routes from app_base and adds development-specific features.
+Adds chapter editing to its own Plainly app instance.
 """
 from flask import jsonify, request
 
@@ -8,10 +8,10 @@ from flask import jsonify, request
 # `plainly.app_prod:app` (prod): `plainly` is installed as an editable
 # package (see pyproject.toml), so it resolves from anywhere.
 from plainly import config
-from plainly.app_base import app, logger, ensure_directories
+from plainly.app_base import create_app, logger, ensure_directories
+from shared.web import get_content_db
 
-# Set development mode flag
-app.config['IS_DEVELOPMENT'] = True
+app = create_app(development=True)
 
 
 @app.route('/api/admin/chapters/<int:book_id>/<int:chapter_number>', methods=['PUT'])
@@ -24,10 +24,10 @@ def update_chapter_admin(book_id, chapter_number):
             'error': 'Admin endpoints are only available in development mode'
         }), 403
 
-    from plainly.models import Database
-
     try:
-        data = request.json
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'success': False, 'error': 'JSON chapter data required'}), 400
         chapter_text = data.get('chapter_text')
         modern_english_text = data.get('modern_english_text')
 
@@ -36,24 +36,21 @@ def update_chapter_admin(book_id, chapter_number):
                 'success': False,
                 'error': 'At least one field (chapter_text or modern_english_text) must be provided'
             }), 400
+        if any(value is not None and not isinstance(value, str) for value in (chapter_text, modern_english_text)):
+            return jsonify({'success': False, 'error': 'Chapter text must be a string'}), 400
 
-        db = Database()
-
-        # Verify chapter exists
-        chapter = db.get_chapter(book_id, chapter_number)
-        if not chapter:
+        db = get_content_db()
+        updated = db.update_chapter_both_texts(
+            book_id=book_id,
+            chapter_number=chapter_number,
+            chapter_text=chapter_text,
+            modern_english_text=modern_english_text,
+        )
+        if not updated:
             return jsonify({
                 'success': False,
                 'error': f'Chapter {chapter_number} not found for book {book_id}'
             }), 404
-
-        # Update the chapter
-        db.update_chapter_both_texts(
-            book_id=book_id,
-            chapter_number=chapter_number,
-            chapter_text=chapter_text,
-            modern_english_text=modern_english_text
-        )
 
         logger.info(f"Updated chapter {chapter_number} for book {book_id}")
 
@@ -66,7 +63,7 @@ def update_chapter_admin(book_id, chapter_number):
         logger.error(f"Error updating chapter: {e}")
         return jsonify({
             'success': False,
-            'error': str(e)
+            'error': 'Internal server error'
         }), 500
 
 

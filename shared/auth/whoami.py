@@ -3,17 +3,14 @@
 trusted_header mode (see pchauth's spec) — but the frontend still needs
 one cheap way to ask "am I signed in," which is all this does.
 """
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, current_app, g, jsonify
 
 whoami_bp = Blueprint('whoami', __name__, url_prefix='/api/auth')
 
-# Set by app_base.py, same pattern as progress_routes.user_db.
-user_db = None
-
-
 @whoami_bp.route('/check', methods=['GET'])
 def check():
-    if g.user_id is None:
+    user_db = current_app.extensions.get('reader_user_db')
+    if g.get('user_id') is None or user_db is None:
         return jsonify({'authenticated': False}), 200
     user = user_db.get_user_by_id(g.user_id)
     if user is None:

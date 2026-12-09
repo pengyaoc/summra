@@ -1,5 +1,18 @@
 # Shared platform — Product Requirements
 
+## Reference design
+
+The platform gives both libraries one reading experience across browser, Kindle e-ink and KOReader. Each app defines its content, available modes and access policy.
+
+- **Open and turn pages.** Open at the selected chapter or recover the saved place. Tap, swipe or use keys to turn the page. Structured tables split between rows, repeat headers on continuation pages and wrap to the viewport. Reader content has no nested scrollers.
+- **Read with the available text modes.** Show choices supported by the book and viewport. Retain the reading position when switching modes or resizing. Align original and rewritten passages where the source supports it.
+- **Recover after an update.** When an open reader needs a section from a newer edition, it offers to reload the book. A reload revalidates the manifest and resolves the saved position against the current text.
+- **Resume across surfaces.** An authenticated reader sees their own Continue reading and finished books. A Kindle web session and a synced KOReader download can resume at the corresponding paragraph. Duplicate progress requests and older revisions must preserve newer accepted progress. Each app's data and account state stay within that app's access policy.
+- **Listen and download.** Listen plays published recordings for the selected reading mode and highlights the paragraph where timing is available. OPDS downloads yield readable offline EPUBs. Older downloads remain usable for sync after a new edition is published.
+- **Respect access boundaries.** Private books, illustrations and EPUBs require the app's applicable credential. Public catalogs can be browsed anonymously. Revoking a device credential ends that device's access through that credential.
+
+The dated sections below record launches and acceptance checks for specific devices and releases.
+
 ## 2026-12-05 — MiuRead Z-Library sign-in on the Kindle
 
 The owner confirmed sign-in through MiuRead using `https://z-lib.by` and their

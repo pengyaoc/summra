@@ -72,7 +72,7 @@ TTS_LANGUAGE = 'en'  # Default language for TTS
 
 
 # Flask configuration
-FLASK_HOST = '0.0.0.0'
+FLASK_HOST = os.environ.get('PLAINLY_HOST', '127.0.0.1')
 FLASK_PORT = int(os.environ.get('PORT', 5001))
 FLASK_DEBUG = True
 

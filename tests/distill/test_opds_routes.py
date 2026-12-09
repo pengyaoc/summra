@@ -61,6 +61,27 @@ def test_unknown_book_404(env):
     assert _get(client, '/opds/covers/nope.jpg', auth).status_code == 404
 
 
+def test_download_rebuilds_after_language_or_chapter_change(env, app_env, sample_book, write_book):
+    from contextlib import closing
+
+    client, auth = env
+    _, db, _, book_id = app_env
+    url = '/opds/books/my-book.epub'
+    original = _get(client, url, auth).data
+
+    sample_book['lang'] = 'fr'
+    db.import_book(write_book(sample_book))
+    french = _get(client, url, auth).data
+    assert french != original
+
+    with closing(db.get_connection()) as conn, conn:
+        conn.execute("UPDATE chapters SET title = 'Revised heading' WHERE book_id = ? AND ordinal = 1", (book_id,))
+    revised = _get(client, url, auth).data
+    assert revised != french
+    with zipfile.ZipFile(io.BytesIO(revised)) as archive:
+        assert b'Revised heading' in archive.read('OEBPS/nav.xhtml')
+
+
 def test_google_session_still_works_for_opds(env):
     client, _ = env
     assert _get(client, '/opds', HEADERS).status_code == 200

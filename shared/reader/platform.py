@@ -16,6 +16,8 @@ def install_reader_platform(
     user_db: Optional[Any],
 ) -> None:
     app.extensions['reader_config'] = config
+    app.extensions['reader_content_db'] = get_content_db
+    app.extensions['reader_user_db'] = user_db
 
     @app.context_processor
     def inject_reader_config():
@@ -23,12 +25,8 @@ def install_reader_platform(
 
     app.register_blueprint(make_reader_blueprint(get_content_db, config.cache_visibility))
 
-    if user_db is not None:
-        if not config.features.automatic_completion:
-            user_db.clear_automatic_completions()
-        progress_routes.user_db = user_db
-        progress_routes.content_db = get_content_db()
-        whoami.user_db = user_db
+    if user_db is not None and not config.features.automatic_completion:
+        user_db.clear_automatic_completions()
     if config.features.progress:
         app.register_blueprint(progress_routes.progress_bp)
         app.register_blueprint(whoami.whoami_bp)

@@ -8,13 +8,6 @@ printed instead of failing, so it passed unconditionally regardless of
 whether anything actually worked, and it hit the real, 200+MB production
 database directly. Rewritten to assert real behavior.
 
-`app_prod` is imported at module level (not inside a fixture) deliberately:
-its routes register onto the shared `app_base.app` singleton lazily, on
-first import, and Flask refuses to register new routes on an app that has
-already served a request (`_got_first_request`). Importing here, at
-collection time — before any test in any file has made a request — avoids
-a real ordering fragility in the app.py/app_prod.py/app_base.py shared-
-singleton design (see the backend audit's app.py-vs-app_prod.py section).
 """
 import pytest
 
@@ -66,6 +59,20 @@ def test_admin_chapter_update_disabled_in_production(client):
     resp = client.put('/api/admin/chapters/1/1', json={})
     assert resp.status_code == 403
     assert resp.get_json()['success'] is False
+
+
+def test_dev_editor_uses_its_own_content_store(client, tmp_path, monkeypatch):
+    from plainly import app as dev
+
+    db = models.Database(tmp_path / 'content.db')
+    book_id = db.add_book('Book', 'Author', 'book.txt', 'Original')
+    db.add_chapter(book_id, 1, 'Chapter', 'Summary', 'Original')
+    monkeypatch.setitem(dev.app.config, 'CONTENT_DB', db)
+    url = f'/api/admin/chapters/{book_id}/1'
+
+    assert client.put(url, json={'chapter_text': 'Revised'}).status_code == 403
+    assert dev.app.test_client().put(url, json={'chapter_text': 'Revised'}).status_code == 200
+    assert db.get_chapter(book_id, 1)['chapter_text'] == 'Revised'
 
 
 def test_expected_routes_are_registered():

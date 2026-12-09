@@ -9,8 +9,8 @@ every column these queries need, so SQLite answers them from the index.
 """
 import sqlite3
 
-from plainly import models
-from plainly.routes import common, pages
+from plainly import app_base, models
+from plainly.routes import pages
 
 
 def _plans_for(db, call):
@@ -39,9 +39,9 @@ def _plans_for(db, call):
 
 def test_listing_queries_are_answered_from_a_covering_index(test_db_path, monkeypatch):
     db = models.Database(db_path=test_db_path)
-    monkeypatch.setattr(common, 'db', db)
-    for call in (db.get_all_books, pages._top_10_books):
-        plans = _plans_for(db, call)
-        assert plans, f'{call.__name__} ran no books query?'
-        for sql, plan in plans.items():
-            assert 'COVERING INDEX' in plan, f'{call.__name__}: {sql!r} → {plan}'
+    with app_base.create_app(db).app_context():
+        for call in (db.get_all_books, pages._top_10_books):
+            plans = _plans_for(db, call)
+            assert plans, f'{call.__name__} ran no books query?'
+            for sql, plan in plans.items():
+                assert 'COVERING INDEX' in plan, f'{call.__name__}: {sql!r} → {plan}'

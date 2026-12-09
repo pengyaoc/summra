@@ -6,12 +6,10 @@ from pathlib import Path
 import pytest
 
 from distill.models import DistillDatabase
-from shared.auth import whoami
 from shared.auth.pchauth.config import AuthConfig
 from shared.auth.user_models import UserDatabase
-from shared.progress import routes as progress_routes
 
-from .conftest import ALLOWED, HEADERS, pin_platform_globals
+from .conftest import ALLOWED, HEADERS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -223,34 +221,27 @@ def test_app_prod_imports_with_required_mode():
     assert result.returncode == 0, result.stderr
 
 
-def test_progress_globals_owned_by_distill_while_app_lives(app_env):
-    assert progress_routes.user_db is app_env[2]
-    assert whoami.user_db is app_env[2]
-
-
-def test_progress_globals_restored_for_plainly(tmp_path):
+def test_progress_and_sign_in_use_each_app_instances_store(app_env, tmp_path):
     from distill.app_base import create_app
-    sentinels = {}
-    handles = ((progress_routes, 'user_db'), (progress_routes, 'content_db'), (whoami, 'user_db'))
-    saved = [getattr(module, name) for module, name in handles]
-    try:
-        for module, name in handles:
-            sentinels[(module, name)] = object()
-            setattr(module, name, sentinels[(module, name)])
-        with pytest.MonkeyPatch.context() as mp:
-            pin_platform_globals(mp)
-            create_app(DistillDatabase(tmp_path / 'c.db'), UserDatabase(tmp_path / 'u.db'), AuthConfig(mode='off'))
-            assert progress_routes.user_db is not sentinels[(progress_routes, 'user_db')]
-        for module, name in handles:
-            assert getattr(module, name) is sentinels[(module, name)]
-    finally:
-        for (module, name), value in zip(handles, saved):
-            setattr(module, name, value)
+
+    client, content, users, _ = app_env
+    another_content = DistillDatabase(tmp_path / 'another-c.db')
+    another_users = UserDatabase(tmp_path / 'another-u.db')
+    other_email = 'other@example.com'
+    another = create_app(another_content, another_users,
+                         AuthConfig(mode='required', allowed_emails=frozenset({other_email})))
+    other_client = another.test_client()
+    other_headers = {'X-Remote-Email': other_email}
+    assert other_client.get('/api/auth/check', headers=other_headers).json['user']['email'] == other_email
+    assert client.get('/api/auth/check', headers=HEADERS).json['user']['email'] == ALLOWED
+    assert client.get('/api/progress/v2/books/1', headers=HEADERS).status_code == 200
+    assert other_client.get('/api/progress/v2/books/1', headers=other_headers).status_code == 404
+    assert client.application.extensions['reader_user_db'] is users
+    assert client.application.extensions['reader_content_db']() is content
 
 
 def test_create_app_rejects_optional_mode(tmp_path, monkeypatch):
     from distill.app_base import create_app
-    pin_platform_globals(monkeypatch)
     optional = AuthConfig(mode='optional', allowed_emails=frozenset({ALLOWED}))
     with pytest.raises(ValueError, match='optional'):
         create_app(DistillDatabase(tmp_path / 'c.db'), UserDatabase(tmp_path / 'u.db'), optional)

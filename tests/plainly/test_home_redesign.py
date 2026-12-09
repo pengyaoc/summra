@@ -59,7 +59,7 @@ def test_pair_handles_a_one_sentence_rewrite_and_missing_text():
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common, pages
+    from plainly.routes import pages
     db = models.Database(db_path=test_db_path)
     pp = db.add_book(title='Pride and Prejudice', author='Jane Austen', filename='pg1342.txt', full_text='x')
     db.update_book_slug(pp, 'pride-and-prejudice')
@@ -77,10 +77,9 @@ def client(test_db_path, monkeypatch):
                    modern_english_text='Chapter 1\n\nEveryone knows that a single man with a lot of money needs a wife.\n\nMore.')
     db.add_chapter(no_modern, 1, 'Chapter 1', summary='S.', chapter_text='There was no walk.')
     monkeypatch.setattr(pages, 'HERO_EXAMPLES', [('pride-and-prejudice', 1), ('jane-eyre', 1), ('missing-book', 1)])
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def test_hero_shows_original_and_plain_english_sentence(client):
@@ -181,10 +180,11 @@ def test_hero_examples_are_famous_hard_sentences(monkeypatch):
     """Every configured example resolves, and each is the kind of sentence a
     student actually gets stuck on: long and hard in the original, clearly
     shorter or simpler in plain English."""
+    from plainly import app_base
     from plainly.models import Database
-    from plainly.routes import common, pages
-    monkeypatch.setattr(common, 'db', Database(str(REAL_DB)))
-    examples = pages._hero_examples()
+    from plainly.routes import pages
+    with app_base.create_app(Database(REAL_DB)).app_context():
+        examples = pages._hero_examples()
     assert len(examples) == len(pages.HERO_EXAMPLES) >= 5, [e['slug'] for e in examples]
     for ex in examples:
         words = len(ex['original'].split())
@@ -211,13 +211,10 @@ def _continue_section(body):
 
 
 def test_continue_reading_is_in_the_first_html_for_a_reader_with_progress(client, monkeypatch):
-    from plainly import app_base
     from plainly.routes import pages
-    from shared.progress import routes as progress_routes  # the module pages.py uses (another test reloads it)
     monkeypatch.setattr(pages, '_signed_in_user_id', lambda: 7)  # auth boundary: a signed-in reader
-    book_id = app_base.db.get_book_by_slug('pride-and-prejudice')['id']
-    monkeypatch.setattr(progress_routes, 'content_db', app_base.db)
-    monkeypatch.setattr(progress_routes, 'user_db', _StubUserDb([{
+    book_id = client.application.config['CONTENT_DB'].get_book_by_slug('pride-and-prejudice')['id']
+    monkeypatch.setitem(client.application.extensions, 'reader_user_db', _StubUserDb([{
         'book_id': book_id, 'status': 'in_progress', 'last_mode': 'plain', 'last_mode_state': None,
         'last_meaningful_read_at': '2026-10-13', 'finished_at': None}]))
     resp = client.get('/')
@@ -229,13 +226,10 @@ def test_continue_reading_is_in_the_first_html_for_a_reader_with_progress(client
 
 
 def test_continue_card_without_progress_says_just_started(client, monkeypatch):
-    from plainly import app_base
     from plainly.routes import pages
-    from shared.progress import routes as progress_routes
     monkeypatch.setattr(pages, '_signed_in_user_id', lambda: 7)
-    book_id = app_base.db.get_book_by_slug('pride-and-prejudice')['id']
-    monkeypatch.setattr(progress_routes, 'content_db', app_base.db)
-    monkeypatch.setattr(progress_routes, 'user_db', _StubUserDb([{
+    book_id = client.application.config['CONTENT_DB'].get_book_by_slug('pride-and-prejudice')['id']
+    monkeypatch.setitem(client.application.extensions, 'reader_user_db', _StubUserDb([{
         'book_id': book_id, 'status': 'in_progress', 'last_mode': 'side_by_side', 'last_mode_state': None,
         'last_meaningful_read_at': '2026-10-13', 'finished_at': None}]))
     inner = _continue_section(client.get('/').get_data(as_text=True)).group(2)
@@ -246,9 +240,6 @@ def test_continue_card_without_progress_says_just_started(client, monkeypatch):
 
 
 def test_continue_reading_absent_without_progress(client, monkeypatch):
-    from plainly import app_base
-    from shared.progress import routes as progress_routes
-    monkeypatch.setattr(progress_routes, 'content_db', app_base.db)
-    monkeypatch.setattr(progress_routes, 'user_db', _StubUserDb([]))
+    monkeypatch.setitem(client.application.extensions, 'reader_user_db', _StubUserDb([]))
     classes, inner = _continue_section(client.get('/').get_data(as_text=True)).groups()
     assert 'hidden' in classes.split() and 'class="library-card"' not in inner

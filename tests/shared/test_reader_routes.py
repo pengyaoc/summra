@@ -1,8 +1,5 @@
-import pytest
 from flask import Flask, g
 
-from shared.auth import whoami
-from shared.progress import routes as progress_routes
 from shared.reader.config import ReaderConfig, ReaderFeatures, ReaderMode
 from shared.reader.platform import install_reader_platform
 
@@ -14,12 +11,12 @@ class FakeDB:
     def get_reader_manifest(self, book_id):
         if book_id == 99:
             raise ValueError('no such book')
-        return {'etag': f'm-{self.tag}', 'book_id': book_id}
+        return {'etag': f'm-{self.tag}', 'book_id': book_id, 'content_version': 7}
 
     def get_reader_segment(self, book_id, segment_id, mode):
         if segment_id == 'missing':
             return None
-        return {'etag': 's1', 'text': self.tag}
+        return {'etag': 's1', 'text': self.tag, 'content_version': 7}
 
     def map_reader_marker(self, book_id, marker, target_mode):
         return None
@@ -33,12 +30,6 @@ def config(visibility='public', progress=False):
         app_name='T', cache_db_name='t', cache_visibility=visibility,
         modes=(ReaderMode('original', 'Original'),), default_modes=('original',),
         features=ReaderFeatures(progress=progress, kindle=False))
-
-
-@pytest.fixture(autouse=True)
-def restore_globals(monkeypatch):
-    for module, attr in ((progress_routes, 'user_db'), (progress_routes, 'content_db'), (whoami, 'user_db')):
-        monkeypatch.setattr(module, attr, getattr(module, attr))
 
 
 def client_for(cfg, get_db, user_db=None):
@@ -58,19 +49,22 @@ def test_manifest_public_by_default_config():
 def test_private_visibility_marks_manifest_and_segment_private():
     c = client_for(config('private'), lambda: FakeDB())
     assert c.get('/api/reader/books/1/manifest').headers['Cache-Control'] == 'private, max-age=300, must-revalidate'
-    seg = c.get('/api/reader/books/1/segments/s?mode=original')
+    seg = c.get('/api/reader/books/1/segments/s?mode=original&v=7')
     assert seg.headers['Cache-Control'] == 'private, max-age=31536000, immutable'
 
 
-def test_segment_ignores_version_param_but_keeps_etag():
-    """The client appends &v=<content_version> so a re-import changes the URL
-    (and the 1-year cache key); the server serves the same segment either way."""
+def test_only_the_matching_version_url_is_immutable():
     c = client_for(config(), lambda: FakeDB())
     plain = c.get('/api/reader/books/1/segments/s?mode=original')
     versioned = c.get('/api/reader/books/1/segments/s?mode=original&v=7')
     assert versioned.status_code == 200
     assert versioned.get_json() == plain.get_json()
     assert versioned.headers['ETag'] == plain.headers['ETag']
+    assert plain.headers['Cache-Control'] == 'public, no-cache'
+    for segment_id in ('s', 'missing'):
+        old = c.get(f'/api/reader/books/1/segments/{segment_id}?mode=original&v=6')
+        assert old.status_code == 409
+        assert old.headers['Cache-Control'] == 'no-store'
 
 
 def test_segment_404_json_on_unknown():
@@ -83,6 +77,8 @@ def test_map_requires_marker_400():
     assert c.post('/api/reader/books/1/map', json={}).status_code == 400
     assert c.post('/api/reader/books/1/recover', json={'marker': 'x'}).status_code == 400
     assert c.post('/api/reader/books/1/map', json={'marker': {}, 'target_mode': 'plain'}).status_code == 404
+    assert c.post('/api/reader/books/1/map', json=[1]).status_code == 400
+    assert c.post('/api/reader/books/1/recover', json=[1]).status_code == 400
 
 
 def test_db_resolved_per_request():
@@ -113,19 +109,10 @@ def test_progress_feature_on_registers_progress_and_whoami_routes():
     assert check.get_json() == {'authenticated': False}
 
 
-def test_no_user_db_leaves_progress_globals_untouched():
-    sentinel_user, sentinel_db = object(), object()
-    progress_routes.user_db, progress_routes.content_db = sentinel_user, sentinel_db
-    whoami.user_db = sentinel_user
-    client_for(config(progress=False), lambda: FakeDB(), user_db=None)
-    assert progress_routes.user_db is sentinel_user
-    assert progress_routes.content_db is sentinel_db
-    assert whoami.user_db is sentinel_user
-
-
-def test_platform_sets_progress_globals_even_when_feature_off():
+def test_platform_keeps_progress_stores_per_app_even_when_feature_off():
     db, user = FakeDB(), object()
-    client_for(config(progress=False), lambda: db, user_db=user)
-    assert progress_routes.user_db is user
-    assert progress_routes.content_db is db
-    assert whoami.user_db is user
+    signed_in = client_for(config(progress=False), lambda: db, user_db=user)
+    anonymous = client_for(config(progress=False), lambda: FakeDB())
+    assert signed_in.application.extensions['reader_user_db'] is user
+    assert signed_in.application.extensions['reader_content_db']() is db
+    assert anonymous.application.extensions['reader_user_db'] is None

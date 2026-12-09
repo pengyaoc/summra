@@ -195,9 +195,9 @@ def _ship_deploy_audio(snapshot) -> None:
     """Bring the shipped DB's audio table up to date and point it at the Opus files, so older chapters' AAC stays on the Mac."""
     if 'chapter_audio' in {row[0] for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}:
         with snapshot:
+            if not snapshot.in_transaction:
+                snapshot.execute('BEGIN IMMEDIATE')
             create_audio_tables(snapshot)
-    if 'deploy_key' in {row[1] for row in snapshot.execute('PRAGMA table_info(chapter_audio)')}:
-        with snapshot:
             snapshot.execute('UPDATE chapter_audio SET storage_key = deploy_key WHERE deploy_key IS NOT NULL')
 
 

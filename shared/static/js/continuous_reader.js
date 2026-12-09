@@ -30,7 +30,7 @@ export const continuousReaderMixin = {
         const authReady = window.authModule?.initAuth?.();
         let manifest = null, authExpired = false;
         try {
-            const manifestResponse = await fetch(`${this.apiBase}/reader/books/${book.id}/manifest`);
+            const manifestResponse = await fetch(`${this.apiBase}/reader/books/${book.id}/manifest`, { cache: 'no-cache' });
             authExpired = manifestResponse.status === 401 || manifestResponse.status === 403;
             const manifestData = await manifestResponse.json();
             if (manifestResponse.ok && manifestData.success) {
@@ -174,10 +174,12 @@ export const continuousReaderMixin = {
         ]);
         if (!reader.active || this.continuousReader !== reader) return;
         if (!loaded) {
-            this.setContinuousReaderStatus('This section needs a connection.', () => this.loadContinuousReaderAt(marker, chapterId));
+            if (!reader.contentChanged) {
+                this.setContinuousReaderStatus('This section needs a connection.', () => this.loadContinuousReaderAt(marker, chapterId));
+            }
             return;
         }
-        document.getElementById('reader-status')?.classList.add('hidden');
+        if (!reader.contentChanged) document.getElementById('reader-status')?.classList.add('hidden');
         // Pages are cut by measuring text, so the reading font must be loaded
         // first. A web font (Figtree) arriving later re-wraps the text and
         // pushes each page's last line under the footer.
@@ -210,15 +212,28 @@ export const continuousReaderMixin = {
         if (!reader?.active) return null;
         reader.requests ||= new Map();
         if (reader.requests.has(segmentId)) return reader.requests.get(segmentId);
-        const request = fetch(`${this.apiBase}/reader/books/${this.currentBook.id}/segments/${encodeURIComponent(segmentId)}?mode=${reader.mode}&v=${encodeURIComponent(reader.manifest.content_version)}`)
-            .then(response => response.ok ? response.json() : Promise.reject(new Error('segment unavailable')))
+        const bookId = this.currentBook.id;
+        const { mode, manifest } = reader;
+        const request = fetch(`${this.apiBase}/reader/books/${bookId}/segments/${encodeURIComponent(segmentId)}?mode=${mode}&v=${encodeURIComponent(manifest.content_version)}`)
+            .then(response => {
+                if (response.status === 409) {
+                    reader.contentChanged = true;
+                    if (reader.active && this.continuousReader === reader) {
+                        this.setContinuousReaderStatus('This book has changed.', () => location.reload(), 'Reload book');
+                    }
+                    return null;
+                }
+                if (!response.ok) throw new Error('segment unavailable');
+                return response.json();
+            })
             .then(data => {
-                window.authModule?.cacheReaderSegment?.(this.currentBook.id, data.segment).catch(() => {});
+                if (!data) return null;
+                window.authModule?.cacheReaderSegment?.(bookId, data.segment).catch(() => {});
                 return data.segment;
             })
             .catch(error => {
                 const cachedPromise = window.authModule?.getCachedReaderSegment?.(
-                    this.currentBook.id, reader.manifest.content_version, reader.mode, segmentId,
+                    bookId, manifest.content_version, mode, segmentId,
                 );
                 if (!cachedPromise) {
                     if (!prefetch) this.setContinuousReaderStatus('The next section needs a connection.');

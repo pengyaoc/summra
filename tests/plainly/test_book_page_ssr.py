@@ -14,7 +14,6 @@ import pytest
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
     book_id = db.add_book(title='Journey & Co', author='Jules Verne',
                           filename='pg18857.txt', full_text='x')
@@ -22,10 +21,9 @@ def client(test_db_path, monkeypatch):
     db.update_book_cover(book_id, 18857, 'covers/69.png')
     plain = db.add_book(title='No Cover', author='Anon', filename='nc.txt', full_text='x')
     db.update_book_slug(plain, 'no-cover')
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    c = app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    c = app.test_client()
     c.book_id = book_id
     return c
 
@@ -60,10 +58,9 @@ def test_initial_data_carries_book_fields_client_needs(client):
 def test_other_book_routes_embed_same_book_shape(client, suffix):
     """The client renders these routes from __INITIAL_DATA__.book too, and may
     reuse that object for the book page after in-app navigation."""
-    from plainly.routes import common
-    common.db.add_summary(client.book_id, 'concise', 'Concise.')
-    common.db.add_summary(client.book_id, 'medium', 'Medium.')
-    common.db.add_chapter(client.book_id, 1, 'One', 'Summary.', chapter_text='Text.')
+    client.application.config['CONTENT_DB'].add_summary(client.book_id, 'concise', 'Concise.')
+    client.application.config['CONTENT_DB'].add_summary(client.book_id, 'medium', 'Medium.')
+    client.application.config['CONTENT_DB'].add_chapter(client.book_id, 1, 'One', 'Summary.', chapter_text='Text.')
     resp = client.get(f'/books/journey-co{suffix}')
     assert resp.status_code == 200
     assert _initial_data(resp.get_data(as_text=True))['book'] == {

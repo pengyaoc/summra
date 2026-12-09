@@ -20,7 +20,7 @@ bp = Blueprint('blog', __name__)
 @bp.route('/blog')
 def blog_index():
     """Server-side rendering for blog index (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     meta_title = "Blog - Classic Literature Guides | Plainly"
@@ -63,7 +63,7 @@ def blog_index():
 @bp.route('/blog/<slug>')
 def blog_post_page(slug):
     """Server-side rendering for blog post pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     post = db.get_blog_post_by_slug(slug)
@@ -124,7 +124,7 @@ def blog_post_page(slug):
 @bp.route('/api/blog', methods=['GET'])
 def get_all_blog_posts():
     """Get all blog posts (title, slug, excerpt, date only)"""
-    db = common.db
+    db = common.content_db()
     try:
         posts = db.get_all_blog_posts()
         return jsonify({
@@ -143,7 +143,7 @@ def get_all_blog_posts():
 @bp.route('/api/blog/<slug>', methods=['GET'])
 def get_blog_post(slug):
     """Get full blog post by slug"""
-    db = common.db
+    db = common.content_db()
     try:
         post = db.get_blog_post_by_slug(slug)
         if post:

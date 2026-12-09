@@ -19,12 +19,10 @@ QUOTED_BRAND = re.compile(r"""[`'"][^`'"\n]*\bSummra\b[^`'"\n]*[`'"]""")
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def test_home_page_shows_plainly(client):

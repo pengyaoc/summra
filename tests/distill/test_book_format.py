@@ -61,6 +61,19 @@ def test_valid_book_has_no_errors(folder):
     assert bf.validate_book(book, folder) == []
 
 
+def test_validation_reports_invalid_types_before_import(folder):
+    assert bf.validate_book([], folder) == ['book: must be an object']
+    book = _book()
+    book.update(format=True, author=['Writer'], slug='my-book\n')
+    book['parts'][0]['title'] = 42
+    book['overview'][0]['type'] = []
+    book['parts'][0]['chapters'][0]['title'] = ' '
+    errors = bf.validate_book(book, folder)
+    assert {error.split(':', 1)[0] for error in errors} == {
+        'format', 'author', 'slug', 'overview[0]', 'parts[0].title', 'parts[0].chapters[0]',
+    }
+
+
 def test_unknown_block_type_reported_with_path(folder):
     book = _book()
     book['parts'].insert(0, {'title': 'P0', 'chapters': []})

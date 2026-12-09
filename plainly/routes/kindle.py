@@ -44,7 +44,7 @@ def _signed_in_user_id():
 def _account_user_id():
     """The signed-in reader whose progress syncs, or None (signed out, or
     auth turned off by FEATURE_AUTH)."""
-    if progress_routes.user_db is None:
+    if progress_routes.progress_user_db() is None:
         return None
     return _signed_in_user_id()
 
@@ -73,11 +73,11 @@ def _account_position(user_id, book_id):
     Side by Side shares paragraph ids with both texts and opens as Plain
     English; a Summary position isn't a place in the text."""
     saved = kindle_pages.saved_marker(
-        progress_routes.user_db, common.db, user_id, book_id, ('plain', 'original', 'side_by_side'))
+        progress_routes.progress_user_db(), common.content_db(), user_id, book_id, ('plain', 'original', 'side_by_side'))
     if not saved:
         return None
     chapter_id, ordinal, mode = saved
-    number = next((c['chapter_number'] for c in common.db.get_chapter_outline(book_id)
+    number = next((c['chapter_number'] for c in common.content_db().get_chapter_outline(book_id)
                    if c['id'] == chapter_id), None)
     if number is None:
         return None
@@ -97,7 +97,7 @@ def library_page():
     if show == 'reading':
         books = reading
     else:
-        books = [b for b in common.db.get_all_books() if b.get('slug')]
+        books = [b for b in common.content_db().get_all_books() if b.get('slug')]
         if show == 'plain':
             books = [b for b in books if b.get('has_plain_english')]
         if query:
@@ -107,7 +107,7 @@ def library_page():
     continue_book = None
     if user_id is None:
         last = request.cookies.get('klast')
-        continue_book = common.db.get_book_by_slug(last) if last else None
+        continue_book = common.content_db().get_book_by_slug(last) if last else None
 
     def page_url(n):
         return url('/', show=show if show != 'plain' else None, q=query, page=n)
@@ -124,7 +124,7 @@ def library_page():
 
 
 def book_page(slug):
-    db = common.db
+    db = common.content_db()
     book = db.get_book_by_slug(slug)
     if not book:
         return not_found()
@@ -181,7 +181,7 @@ def chapter_paragraphs(chapter, text, verse):
 
 
 def reader_page(slug, chapter_number=None):
-    db = common.db
+    db = common.content_db()
     book = db.get_book_by_slug(slug)
     if not book:
         return not_found()
@@ -262,7 +262,7 @@ def _position(db, book_id, number, index, text):
 def save_progress():
     """Record the Kindle reader's page as a web-reader progress mutation
     (shared.kindle.progress.save_progress; ch is the chapter number)."""
-    return shared_save_progress(PLAINLY_READER, progress_routes.user_db, common.db,
+    return shared_save_progress(PLAINLY_READER, progress_routes.progress_user_db(), common.content_db(),
                                 _signed_in_user_id(), _position)
 
 

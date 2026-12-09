@@ -24,10 +24,14 @@ def _quote_attr(s) -> str:
     return escape_text(s).replace('"', '&quot;')
 
 
+def add_emphasis(escaped_text: str) -> str:
+    """Apply the shared emphasis syntax to text a renderer has escaped."""
+    marked = _STRONG_RE.sub(r'<strong>\1</strong>', escaped_text)
+    return _EM_RE.sub(r'<em>\1</em>', marked)
+
+
 def format_inline(text) -> Markup:
-    html = escape_text((text or '').strip())
-    html = _STRONG_RE.sub(r'<strong>\1</strong>', html)
-    return Markup(_EM_RE.sub(r'<em>\1</em>', html))
+    return Markup(add_emphasis(escape_text((text or '').strip())))
 
 
 def render_block(block, image_base='') -> tuple:

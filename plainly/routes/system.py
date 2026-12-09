@@ -42,8 +42,7 @@ def service_worker():
 @bp.route('/sitemap.xml')
 def sitemap():
     """Generate dynamic XML sitemap for SEO"""
-    db = common.db
-    config = common.config
+    db = common.content_db()
     site_origin = common.site_origin
 
     pages = []
@@ -95,7 +94,7 @@ def sitemap():
 
     # Blog URLs only when the blog feature is enabled. Listing blog URLs in
     # the sitemap while routes 404 would actively hurt SEO.
-    if config.FEATURE_BLOG:
+    if current_app.config['FEATURE_BLOG']:
         pages.append({
             'loc': f'{site_origin()}/blog',
             'changefreq': 'weekly',

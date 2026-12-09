@@ -21,7 +21,6 @@ styles or override this content-hash versioning.
 These tests cover the URL versioning piece.
 """
 import os
-from pathlib import Path
 
 import pytest
 
@@ -30,15 +29,16 @@ import pytest
 def client():
     """Flask test client. Imported lazily so the app boots inside the test."""
     from plainly import app_base
-    return app_base.app.test_client()
+    return app_base.create_app().test_client()
 
 
 @pytest.fixture
 def app_ctx():
     """Request context — index.html calls url_for() and asset_v()."""
     from plainly import app_base
-    with app_base.app.test_request_context('/'):
-        yield app_base.app
+    app = app_base.create_app()
+    with app.test_request_context('/'):
+        yield app
 
 
 def test_asset_v_for_existing_file_is_query_suffix(app_ctx):

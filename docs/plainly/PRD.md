@@ -2,6 +2,18 @@
 
 > Split out of `docs/PRD.md` on 2026-11-11. Plainly only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## Reference design
+
+Plainly is a public library of public-domain classics for readers who want help with difficult prose. A reader can find a book by title, author, category or reading level, then open the original, supporting summaries or available Plain English. Deep links to books, authors, sections and chapters should continue to work through content updates.
+
+- **Discovery.** Browse the curated home page and filters. Cover links display across the catalog, API and book pages. Related books prioritize the same author, followed by books in shared categories, with one card per title and up to ten books. The public API retains the historical empty country field.
+- **Text and study.** Preserve the original and align rewrites by passage. Support Original, Plain English, Side-by-Side and Summary where available, with layout fallbacks on narrow screens. Show reading cues and chapter illustrations where present.
+- **Listen.** Play available offline-produced recordings. A recorded M4A, Opus or supported older recording should make the legacy Listen action available. Mode-aware recordings in the reader use the shared Listen player.
+- **Progress and Kindle.** Public reading works without sign-in. Signing in enables personal Continue reading, hints and progress across supported surfaces. KOReader can download Plain English with original-text pop-ups, or original text for books without a rewrite.
+- **Editing.** The local development editor changes the same catalog the running dev reader uses. Production serves the published catalog and disables the editor.
+
+The sections below give detailed feature requirements and launch history.
+
 ## 2026-12-05 — Read Plainly books in KOReader
 
 On a Kindle running KOReader, add the catalog `https://pengyaochen.com/plainly/opds` (Search → OPDS catalog → Add catalog). No sign-in is needed: Plainly's books are public.
@@ -836,37 +848,7 @@ Home → All Books → Pride and Prejudice → Chapter 1
 
 ### 8. Related Books Recommendations (Added 2025-12-02)
 
-**Feature Description:**
-Personalized book recommendations displayed as a carousel at the bottom of each book detail page, helping readers discover similar works based on author, category, and country.
-
-**User Stories:**
-- As a reader who enjoyed a book, I want to see similar books so I can continue reading in the same genre
-- As a fan of an author, I want to see their other works so I can read more by them
-- As a user exploring literature, I want to discover books by authors from the same country
-
-**Specifications:**
-
-**Recommendation Algorithm:**
-
-1. **By Author** (Priority 1):
-   - All other books by the same author
-   - Excludes current book
-   - Random order for variety
-
-2. **By Category** (Priority 2):
-   - Books in same categories (Romance, Victorian Literature, etc.)
-   - Excludes books by same author (already shown)
-   - Random order
-
-3. **By Country** (Priority 3):
-   - Books by authors from same country
-   - Excludes books already shown
-   - Random order
-
-**Deduplication:**
-- Frontend merges all three lists
-- Removes duplicate books (may appear in multiple categories)
-- Limits to 10 total recommendations
+The book detail page shows up to ten related books. Readers can discover other works by the same author first, then books in shared categories. The current book is excluded and each recommendation appears once.
 
 **Visual Design:**
 
@@ -921,7 +903,7 @@ Personalized book recommendations displayed as a carousel at the bottom of each 
   "related": {
     "by_author": [...],
     "by_category": [...],
-    "by_country": [...]
+    "by_country": []
   }
 }
 ```

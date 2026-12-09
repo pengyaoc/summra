@@ -3,6 +3,19 @@
 > Split out of `docs/PRD.md` on 2026-11-11. Distill only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
 
+## Reference design
+
+Distill is a private library for the owner's chapter summaries, research notes and articles. Browse, filter and search the library, open a book's contents and resume reading where you stopped.
+
+- **Keep the library private.** The owner signs in through the web gateway or a paired Kindle. KOReader uses a revocable device password for the private catalog and progress sync. Public branding assets can be fetched independently.
+- **Read the published structure.** Show an overview followed by ordered chapters or document sections. Include referenced figures, captions and an optional Source chapter. Research tables stay legible on a phone and continue across pages with repeated headers.
+- **Manage reading state.** Resume a book or chapter in summary mode. The owner explicitly marks a book read or unread without losing their position. Browse, details and Kindle views use the same account state.
+- **Listen.** Offer available chapter recordings with synchronized text and allow listening from the library or reader. Publishing and recording are operator workflows.
+- **Read offline in KOReader.** Downloads include the current chapter order, headings, language, images and cover. Replacing or repairing a published edition updates the next download. A previous download can still sync through its recorded position map.
+- **Publish a valid edition.** A malformed book folder produces validation errors before publishing. A successful re-import updates the matching title in the library and retains the existing book ID and chapter IDs for matching ordinals.
+
+The dated sections below record individual feature launches and operator tools.
+
 ## 2026-12-06 — Transactional book & audio deletion CLI (`delete_book.py`)
 
 Added a local/operator cleanup CLI (`distill/scripts/delete_book.py`) so retired entries (such as the seven equity-research entries ported to the standalone Alpha repository `pengyaoc/alpha`) can be removed cleanly from a Distill database along with their chapters, Listen audio files, images, and orphaned media blobs.

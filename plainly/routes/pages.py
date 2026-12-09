@@ -6,7 +6,7 @@ Moved out of app_base.py as part of the blueprint split (2026-09 refactor).
 import re
 import time
 
-from flask import Blueprint, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, url_for
 
 from shared.progress import routes as progress_routes
 from plainly.routes import common
@@ -34,20 +34,19 @@ def _initial_book(book, slug):
     """__INITIAL_DATA__.book for every /books/<slug>/... route. The client
     renders from it without waiting for /api/books, so it uses that
     endpoint's field names and cover_image_url shape."""
-    cover = book.get('cover_image_url')
     return {
         'id': book['id'],
         'title': book['title'],
         'author': book['author'],
         'slug': slug,
-        'cover_image_url': f"/static/{cover}" if cover and not cover.startswith('http') else cover,
+        'cover_image_url': common.cover_url(book.get('cover_image_url')),
     }
 
 
 def _top_10_books():
     """Ranked top-10 books with cover paths split into webp/jpg variants,
     matching getImageHtml() in app.js."""
-    found = {b['gutenberg_id']: b for b in common.db.get_books_by_gutenberg_ids(TOP_10_GUTENBERG_IDS)}
+    found = {b['gutenberg_id']: b for b in common.content_db().get_books_by_gutenberg_ids(TOP_10_GUTENBERG_IDS)}
     ranked = []
     for gid in TOP_10_GUTENBERG_IDS:
         book = found.get(gid)
@@ -109,7 +108,7 @@ def _hero_pair(original_paragraph, plain_paragraph):
 
 
 def _hero_examples():
-    db = common.db
+    db = common.content_db()
     examples = []
     for slug, chapter_number in HERO_EXAMPLES:
         book = db.get_book_by_slug(slug)
@@ -127,7 +126,7 @@ def _hero_examples():
 def _level_counts():
     """Books per Discover grade band ('3-5', '6-8', '9-10', '11-12'), and how
     many of all the books have Plain English."""
-    books = [b for b in common.db.get_all_books() if b.get('slug')]
+    books = [b for b in common.content_db().get_all_books() if b.get('slug')]
     counts = {band: 0 for band in DISCOVER_FILTERS['grade']}
     for book in books:
         if book['grade_band']:
@@ -140,17 +139,16 @@ def _level_counts():
 # can just reveal it, so its content is needed everywhere. It only changes
 # when books are ingested, so cache it briefly per database.
 _HOME_CONTENT_TTL = 300
-_home_content_cache = {}
 
 
 @bp.app_context_processor
 def home_content():
-    key = getattr(common.db, 'db_path', None)
-    cached = _home_content_cache.get(key)
-    if not cached or time.monotonic() - cached[0] > _HOME_CONTENT_TTL:
-        cached = (time.monotonic(), {'hero_examples': _hero_examples(), **_level_counts()})
-        _home_content_cache[key] = cached
-    return cached[1]
+    db = common.content_db()
+    cached = current_app.extensions.get('plainly_home_content')
+    if not cached or cached[0] is not db or time.monotonic() - cached[1] > _HOME_CONTENT_TTL:
+        cached = (db, time.monotonic(), {'hero_examples': _hero_examples(), **_level_counts()})
+        current_app.extensions['plainly_home_content'] = cached
+    return cached[2]
 
 
 def _signed_in_user_id():
@@ -214,7 +212,7 @@ def discover():
     and length (?grade=, ?ages=, ?school=, ?length=) and sortable (?sort=).
     Filtering is done by CSS on the grid's data-filter-* attributes, so the
     server only sets them."""
-    books = [b for b in common.db.get_all_books() if b.get('slug')]
+    books = [b for b in common.content_db().get_all_books() if b.get('slug')]
     for book in books:
         book['cover_base'] = _cover_base(book.get('cover_image_url'))
     chosen = {name: _query_choice(name, allowed) for name, allowed in DISCOVER_FILTERS.items()}
@@ -250,7 +248,7 @@ def library():
 @bp.route('/books/<slug>')
 def book_detail(slug):
     """Server-side rendering for book detail pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     book = db.get_book_by_slug(slug)
@@ -270,9 +268,7 @@ def book_detail(slug):
     canonical_url = f"{site_origin()}/books/{slug}"
 
     # Get cover image URL
-    cover_url = book.get('cover_image_url', '')
-    if cover_url and not cover_url.startswith('http'):
-        cover_url = f"{site_origin()}/static/{cover_url}"
+    cover_url = common.absolute_cover_url(book.get('cover_image_url'))
     og_image = cover_url if cover_url else f'{site_origin()}/static/images/og-image.png'
 
     # Schema.org structured data for Book
@@ -333,7 +329,7 @@ def book_detail(slug):
 @bp.route('/books/<slug>/summary')
 def book_summary_detail(slug):
     """Server-side rendering for book full summary pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     book = db.get_book_by_slug(slug)
@@ -351,9 +347,7 @@ def book_summary_detail(slug):
     canonical_url = f"{site_origin()}/books/{slug}/summary"
 
     # Get cover image URL
-    cover_url = book.get('cover_image_url', '')
-    if cover_url and not cover_url.startswith('http'):
-        cover_url = f"{site_origin()}/static/{cover_url}"
+    cover_url = common.absolute_cover_url(book.get('cover_image_url'))
     og_image = cover_url if cover_url else f'{site_origin()}/static/images/og-image.png'
 
     # Schema.org structured data for Book
@@ -395,7 +389,7 @@ def book_summary_detail(slug):
 def book_reader(slug):
     """Canonical continuous-reader shell. Prose remains API-delivered so
     opening a large book does not put a full chapter into the HTML shell."""
-    db = common.db
+    db = common.content_db()
     book = db.get_book_by_slug(slug)
     if not book:
         return render_template('index.html'), 404
@@ -416,7 +410,7 @@ def book_reader(slug):
 @bp.route('/books/<slug>/chapters/<int:chapter_number>')
 def book_chapter_detail(slug, chapter_number):
     """Server-side rendering for chapter pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     book = db.get_book_by_slug(slug)
@@ -440,9 +434,7 @@ def book_chapter_detail(slug, chapter_number):
     canonical_url = f"{site_origin()}/books/{slug}/chapters/{chapter_number}"
 
     # Get cover image URL
-    cover_url = book.get('cover_image_url', '')
-    if cover_url and not cover_url.startswith('http'):
-        cover_url = f"{site_origin()}/static/{cover_url}"
+    cover_url = common.absolute_cover_url(book.get('cover_image_url'))
     og_image = cover_url if cover_url else f'{site_origin()}/static/images/og-image.png'
 
     # Schema.org structured data for Book Chapter
@@ -485,7 +477,7 @@ def book_chapter_detail(slug, chapter_number):
 @bp.route('/categories/<int:category_id>')
 def category_detail(category_id):
     """Server-side rendering for category pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     category = db.get_category(category_id)
@@ -525,7 +517,7 @@ def category_detail(category_id):
 @bp.route('/categories')
 def categories_list():
     """Server-side rendering for all categories page (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
     categories = db.get_all_categories()

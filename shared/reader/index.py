@@ -7,8 +7,10 @@ the same function that compiled the units. One version row per book; a
 recompile replaces its units.
 """
 import hashlib
+import json
 import re
 import sqlite3
+from contextlib import closing, contextmanager
 from typing import Dict, List, Optional
 
 from shared.reader.modes import ALL_MODES, SIDE_BY_SIDE_MEMBERS, SINGLE_MODES
@@ -159,27 +161,28 @@ class ReaderIndexMixin:
         """Return the book's reader version, recompiling its unit index when
         the source content changed. The reader routes call this per request,
         so edited chapters are picked up without an operational step."""
-        conn = self.get_connection()
-        try:
+        with self._reader_snapshot(book_id) as (_, version):
+            return version
+
+    @contextmanager
+    def _reader_snapshot(self, book_id: int):
+        """Read source and coordinates from one SQLite snapshot."""
+        with closing(self.get_connection()) as conn, conn:
             if self._reader_revision_tracking:
-                current = self._fresh_reader_version(conn, book_id)
-                if current is not None:
-                    return current
-                # Only dirty books take a write lock. Recheck after acquiring it
-                # so workers cannot publish older content over a newer index.
-                conn.execute('BEGIN IMMEDIATE')
-            with conn:
-                if self._reader_revision_tracking:
-                    current = self._fresh_reader_version(conn, book_id)
-                    if current is not None:
-                        return current
+                conn.execute('BEGIN')
+                version = self._fresh_reader_version(conn, book_id)
+                if version is not None:
+                    yield conn, version
+                    return
+                conn.rollback()
+            # Acquire the write lock before compiling and recheck freshness.
+            conn.execute('BEGIN IMMEDIATE')
+            version = self._fresh_reader_version(conn, book_id) if self._reader_revision_tracking else None
+            if version is None:
                 version = self._ensure_reader_content(conn, book_id)
                 if self._reader_revision_tracking:
-                    conn.execute('''UPDATE reader_revision SET indexed_revision = revision
-                        WHERE book_id = ?''', (book_id,))
-                return version
-        finally:
-            conn.close()
+                    conn.execute('UPDATE reader_revision SET indexed_revision = revision WHERE book_id = ?', (book_id,))
+            yield conn, version
 
     @staticmethod
     def _fresh_reader_version(conn, book_id):
@@ -301,12 +304,11 @@ class ReaderIndexMixin:
         return dict(conn.execute('SELECT * FROM reader_version WHERE book_id = ?', (book_id,)).fetchone())
 
     def get_reader_manifest(self, book_id: int) -> Dict:
-        version = self.ensure_reader_content(book_id)
         book = self.get_book(book_id)
         if not book:
             raise ValueError('Book not found')
-        conn = self.get_connection()
-        try:
+        metadata = {key: book.get(key) for key in ('id', 'slug', 'title', 'author', 'cover_image_url')}
+        with self._reader_snapshot(book_id) as (conn, version):
             stats = {row['mode']: dict(row) for row in conn.execute('''
                 SELECT mode, COUNT(*) AS unit_count, SUM(word_count) AS total_word_count,
                        MAX(gap) AS any_gap, MIN(segment) AS first_segment, MAX(segment) AS last_segment
@@ -360,19 +362,15 @@ class ReaderIndexMixin:
                     'chapter_ids': chapter_ids.get(key, []),
                 })
 
-            return {
-                'book': {
-                    'id': book['id'], 'slug': book.get('slug'), 'title': book.get('title'),
-                    'author': book.get('author'), 'cover_image_url': book.get('cover_image_url'),
-                },
+            manifest = {
+                'book': metadata,
                 'content_version': version['version'],
-                'etag': version['manifest_etag'],
                 'modes': modes,
                 'structure': self._reader_structure(conn, book_id),
                 'segments': segments,
             }
-        finally:
-            conn.close()
+        digest = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
+        return {**manifest, 'etag': hashlib.sha256(digest.encode('utf-8')).hexdigest()}
 
     def _reader_member(self, texts: List[Optional[str]], chapter_ordinal: int, unit_id: str, member_mode: str) -> Dict:
         text = texts[chapter_ordinal] if chapter_ordinal < len(texts) else None
@@ -388,9 +386,7 @@ class ReaderIndexMixin:
         if mode not in self._READER_MODES or not match or match[1] != mode:
             return None
         segment = int(match[2])
-        version = self.ensure_reader_content(book_id)
-        conn = self.get_connection()
-        try:
+        with self._reader_snapshot(book_id) as (conn, version):
             rows = [dict(row) for row in conn.execute('''
                 SELECT * FROM reader_unit WHERE book_id = ? AND mode = ? AND segment = ? ORDER BY ordinal
             ''', (book_id, mode, segment)).fetchall()]
@@ -401,9 +397,6 @@ class ReaderIndexMixin:
             ).fetchone()[0]
             chapter_ids = list(dict.fromkeys(row['chapter_id'] for row in rows))
             chapters = {chapter['id']: chapter for chapter in self._reader_load_chapters(conn, book_id, chapter_ids)}
-        finally:
-            conn.close()
-
         split = {
             chapter_id: self._reader_chapter_units(chapters[chapter_id], bool(version['verse']),
                                                    bool(version['plain_coverage']))
@@ -447,7 +440,10 @@ class ReaderIndexMixin:
         """Validate and enrich a marker with authoritative ordering values."""
         if not marker or marker.get('mode') not in self._READER_MODES:
             return None
-        version = self.ensure_reader_content(book_id)
+        with self._reader_snapshot(book_id) as (conn, version):
+            return self._resolve_reader_marker(conn, book_id, version, marker)
+
+    def _resolve_reader_marker(self, conn, book_id, version, marker):
         if marker.get('content_version') not in (None, version['version']):
             # Content changed; recovery is handled by the reader on
             # retrieval. New writes always target the current version.
@@ -459,14 +455,10 @@ class ReaderIndexMixin:
         coords = self._reader_parse_unit_id(marker.get('paragraph_id'))
         if not coords or marker.get('chapter_id') not in (None, coords[0]):
             return None
-        conn = self.get_connection()
-        try:
-            row = conn.execute('''
-                SELECT ordinal, word_start, word_count FROM reader_unit
-                WHERE book_id = ? AND mode = ? AND chapter_id = ? AND chapter_ordinal = ?
-            ''', (book_id, marker['mode'], *coords)).fetchone()
-        finally:
-            conn.close()
+        row = conn.execute('''
+            SELECT ordinal, word_start, word_count FROM reader_unit
+            WHERE book_id = ? AND mode = ? AND chapter_id = ? AND chapter_ordinal = ?
+        ''', (book_id, marker['mode'], *coords)).fetchone()
         if not row:
             return None
         return {
@@ -485,56 +477,53 @@ class ReaderIndexMixin:
         caller persists only after a real reader action."""
         if not marker or marker.get('mode') not in self._READER_MODES:
             return None
-        version = self.ensure_reader_content(book_id)
-        if marker.get('content_version') in (None, version['version']):
-            resolved = self.resolve_reader_marker(book_id, marker)
+        with self._reader_snapshot(book_id) as (conn, version):
+            if marker.get('content_version') in (None, version['version']):
+                resolved = self._resolve_reader_marker(conn, book_id, version, marker)
+                if resolved:
+                    resolved['recovery_level'] = 'same_id'
+                    return resolved
+                # Same version number, unknown ID (e.g. saved before the storage
+                # migration restarted version numbers): recover like a stale one.
+
+            mode = marker['mode']
+            coords = self._reader_parse_unit_id(marker.get('paragraph_id'))
+            chapter_id = marker.get('chapter_id') or (coords[0] if coords else None)
+            if type(chapter_id) is not int:
+                return None
+            chapters = self._reader_load_chapters(conn, book_id, [chapter_id])
+            if not chapters:
+                return None
+            units = self._reader_chapter_units(chapters[0], bool(version['verse']), bool(version['plain_coverage']))
+            if mode == 'side_by_side':
+                count = max(len(units['original']), len(units['plain']))
+                texts = [
+                    next((t[i] for t in (units['original'], units['plain']) if i < len(t) and t[i] is not None), None)
+                    for i in range(count)
+                ]
+            else:
+                texts = units[mode]
+            if not texts:
+                return None
+
+            target, level = None, None
+            quote = marker.get('quote')
+            probe = self._reader_normalize_quote(quote)[:60] if isinstance(quote, str) else ''
+            if probe:
+                target = next((i for i, text in enumerate(texts)
+                               if text is not None and probe in self._reader_normalize_quote(text)), None)
+                level = 'quote' if target is not None else None
+            if target is None:
+                old_ordinal = coords[1] if coords and coords[0] == chapter_id else 0
+                target, level = min(old_ordinal, len(texts) - 1), 'ordinal'
+            resolved = self._resolve_reader_marker(conn, book_id, version, {
+                'mode': mode, 'content_version': version['version'], 'chapter_id': chapter_id,
+                'paragraph_id': self._reader_unit_id(chapter_id, target),
+                'offset': marker.get('offset', 0) if level == 'quote' else 0, 'quote': marker.get('quote'),
+            })
             if resolved:
-                resolved['recovery_level'] = 'same_id'
-                return resolved
-            # Same version number, unknown ID (e.g. saved before the storage
-            # migration restarted version numbers): recover like a stale one.
-
-        mode = marker['mode']
-        coords = self._reader_parse_unit_id(marker.get('paragraph_id'))
-        chapter_id = marker.get('chapter_id') or (coords[0] if coords else None)
-        if chapter_id is None:
-            return None
-        conn = self.get_connection()
-        try:
-            chapters = self._reader_load_chapters(conn, book_id, [int(chapter_id)])
-        finally:
-            conn.close()
-        if not chapters:
-            return None
-        units = self._reader_chapter_units(chapters[0], bool(version['verse']), bool(version['plain_coverage']))
-        if mode == 'side_by_side':
-            count = max(len(units['original']), len(units['plain']))
-            texts = [
-                next((t[i] for t in (units['original'], units['plain']) if i < len(t) and t[i] is not None), None)
-                for i in range(count)
-            ]
-        else:
-            texts = units[mode]
-        if not texts:
-            return None
-
-        target, level = None, None
-        probe = self._reader_normalize_quote(marker.get('quote') or '')[:60]
-        if probe:
-            target = next((i for i, text in enumerate(texts)
-                           if text is not None and probe in self._reader_normalize_quote(text)), None)
-            level = 'quote' if target is not None else None
-        if target is None:
-            old_ordinal = coords[1] if coords and coords[0] == int(chapter_id) else 0
-            target, level = min(old_ordinal, len(texts) - 1), 'ordinal'
-        resolved = self.resolve_reader_marker(book_id, {
-            'mode': mode, 'content_version': version['version'], 'chapter_id': int(chapter_id),
-            'paragraph_id': self._reader_unit_id(int(chapter_id), target),
-            'offset': marker.get('offset', 0) if level == 'quote' else 0, 'quote': marker.get('quote'),
-        })
-        if resolved:
-            resolved['recovery_level'] = level
-        return resolved
+                resolved['recovery_level'] = level
+            return resolved
 
     def map_reader_marker(self, book_id: int, marker: Dict, target_mode: str) -> Optional[Dict]:
         """Map a current marker into another reader mode.
@@ -542,32 +531,32 @@ class ReaderIndexMixin:
         Original, Plain English and Side-by-Side pair by position within a
         chapter. Summary mappings are chapter-scoped because summaries are
         not sentence-aligned with source text."""
-        if target_mode not in self._READER_MODES:
+        if not marker or target_mode not in self._READER_MODES or marker.get('mode') not in self._READER_MODES:
             return None
-        source = self.resolve_reader_marker(book_id, marker)
+        with self._reader_snapshot(book_id) as (conn, version):
+            return self._map_reader_marker(conn, book_id, version, marker, target_mode)
+
+    def _map_reader_marker(self, conn, book_id, version, marker, target_mode):
+        source = self._resolve_reader_marker(conn, book_id, version, marker)
         if not source:
             return None
         if source['mode'] == target_mode:
             return source
         chapter_id, chapter_ordinal = self._reader_parse_unit_id(source['paragraph_id'])
-        conn = self.get_connection()
-        try:
-            if 'summary' in (source['mode'], target_mode):
-                target = conn.execute('''
-                    SELECT chapter_ordinal FROM reader_unit
-                    WHERE book_id = ? AND mode = ? AND chapter_id = ? AND gap = 0
-                    ORDER BY chapter_ordinal LIMIT 1
-                ''', (book_id, target_mode, chapter_id)).fetchone()
-            else:
-                target = conn.execute('''
-                    SELECT chapter_ordinal FROM reader_unit
-                    WHERE book_id = ? AND mode = ? AND chapter_id = ? AND chapter_ordinal = ? AND gap = 0
-                ''', (book_id, target_mode, chapter_id, chapter_ordinal)).fetchone()
-        finally:
-            conn.close()
+        if 'summary' in (source['mode'], target_mode):
+            target = conn.execute('''
+                SELECT chapter_ordinal FROM reader_unit
+                WHERE book_id = ? AND mode = ? AND chapter_id = ? AND gap = 0
+                ORDER BY chapter_ordinal LIMIT 1
+            ''', (book_id, target_mode, chapter_id)).fetchone()
+        else:
+            target = conn.execute('''
+                SELECT chapter_ordinal FROM reader_unit
+                WHERE book_id = ? AND mode = ? AND chapter_id = ? AND chapter_ordinal = ? AND gap = 0
+            ''', (book_id, target_mode, chapter_id, chapter_ordinal)).fetchone()
         if not target:
             return None
-        return self.resolve_reader_marker(book_id, {
+        return self._resolve_reader_marker(conn, book_id, version, {
             'mode': target_mode, 'content_version': source['content_version'],
             'chapter_id': chapter_id, 'paragraph_id': self._reader_unit_id(chapter_id, target['chapter_ordinal']),
             'offset': 0,

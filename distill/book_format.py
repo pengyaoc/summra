@@ -15,8 +15,8 @@ from shared.reader.blocks import block_text  # noqa: F401  (re-exported)
 FORMAT_VERSION = 1
 BLOCK_TYPES = frozenset({'p', 'h', 'ul', 'ol', 'quote', 'keypoints', 'table', 'image'})
 
-_SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
-_LANG_RE = re.compile(r'^[a-z]{2}$')
+_SLUG_RE = re.compile(r'[a-z0-9][a-z0-9-]*')
+_LANG_RE = re.compile(r'[a-z]{2}')
 _HTML_RE = re.compile(r'<[A-Za-z/!]')
 _LINK_RE = re.compile(r'\[[^\]]*\]\([^)]*\)')
 _IMAGE_FORMATS = {'.jpg': 'JPEG', '.png': 'PNG'}
@@ -90,7 +90,7 @@ def _check_block(block, where, folder, errors):
         errors.append(f'{where}: block must be an object')
         return
     btype = block.get('type')
-    if btype not in BLOCK_TYPES:
+    if not isinstance(btype, str) or btype not in BLOCK_TYPES:
         errors.append(f'{where}: unknown block type {btype!r}')
         return
     if btype in ('p', 'h', 'quote'):
@@ -122,15 +122,19 @@ def _check_blocks(blocks, where, folder, errors):
 
 
 def validate_book(book: dict, folder: Path) -> list:
+    if not isinstance(book, dict):
+        return ['book: must be an object']
     errors = []
-    if book.get('format') != FORMAT_VERSION:
+    if type(book.get('format')) is not int or book['format'] != FORMAT_VERSION:
         errors.append(f'format: must be {FORMAT_VERSION}')
     slug = book.get('slug')
-    if not isinstance(slug, str) or not _SLUG_RE.match(slug):
+    if not isinstance(slug, str) or not _SLUG_RE.fullmatch(slug):
         errors.append('slug: required, lowercase letters, digits and hyphens')
     if not isinstance(book.get('title'), str) or not book['title'].strip():
         errors.append('title: required')
-    if not isinstance(book.get('lang'), str) or not _LANG_RE.match(book['lang']):
+    if book.get('author') is not None and not isinstance(book['author'], str):
+        errors.append('author: must be a string or null')
+    if not isinstance(book.get('lang'), str) or not _LANG_RE.fullmatch(book['lang']):
         errors.append('lang: required, two lowercase letters')
     categories = book.get('categories', [])
     if not isinstance(categories, list) or any(not isinstance(c, str) or not c.strip() for c in categories):
@@ -145,13 +149,16 @@ def validate_book(book: dict, folder: Path) -> list:
         return errors
     for pi, part in enumerate(parts):
         pwhere = f'parts[{pi}]'
+        if isinstance(part, dict) and part.get('title') is not None and not isinstance(part['title'], str):
+            errors.append(f'{pwhere}.title: must be a string or null')
         chapters = part.get('chapters') if isinstance(part, dict) else None
         if not isinstance(chapters, list):
             errors.append(f'{pwhere}.chapters: must be a list')
             continue
         for ci, chapter in enumerate(chapters):
             cwhere = f'{pwhere}.chapters[{ci}]'
-            if not isinstance(chapter, dict) or not chapter.get('title'):
+            title = chapter.get('title') if isinstance(chapter, dict) else None
+            if not isinstance(title, str) or not title.strip():
                 errors.append(f'{cwhere}: title required')
                 continue
             _check_blocks(chapter.get('blocks'), f'{cwhere}.blocks', folder, errors)

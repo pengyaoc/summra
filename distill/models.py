@@ -15,10 +15,10 @@ from typing import Dict, List, Optional, Tuple
 from PIL import Image, ImageOps
 
 from distill import config
-from distill.media import MediaStore
 from shared.audio.spoken import spoken_units
 from shared.audio.store import AudioStoreMixin, create_audio_tables
 from distill.book_format import block_text, iter_chapters, list_images, load_book, normalize_toc_titles, validate_book, word_count
+from shared.media import MediaStore
 from shared.reader.index import ReaderIndexMixin, create_reader_revisions, create_reader_tables
 
 _IMAGE_MIMES = {'.jpg': 'image/jpeg', '.png': 'image/png'}

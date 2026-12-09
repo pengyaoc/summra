@@ -6,8 +6,6 @@ through each EPUB build's position map, and the most recent side wins.
 """
 import base64
 import hashlib
-import json
-from pathlib import Path
 
 import pytest
 
@@ -20,7 +18,6 @@ from shared.kosync.builds import builds_for
 from shared.kosync.digest import partial_md5
 from shared.kosync.xpointer import unit_to_xpointer
 
-from .conftest import pin_platform_globals
 
 ALLOWED = 'me@example.com'
 
@@ -35,7 +32,6 @@ def _shared_password_db(tmp_path, monkeypatch):
 def distill(tmp_path, monkeypatch, sample_book, write_book):
     from distill.app_base import create_app
     from distill.models import DistillDatabase
-    pin_platform_globals(monkeypatch)
     content_db = DistillDatabase(tmp_path / 'distill.db')
     book_id = content_db.import_book(write_book(sample_book))
     user_db = UserDatabase(tmp_path / 'distill_user.db')
@@ -63,9 +59,9 @@ def _map(user_db, document):
     return builds_for(user_db).get(document)['position_map']
 
 
-def _builds_map(app, document):
+def _builds_map(client, document):
     """The position map recorded for a downloaded document, wherever the app keeps builds."""
-    return builds_for(app.app.extensions['kosync_user_db']).get(document)['position_map']
+    return builds_for(client.application.extensions['kosync_user_db']).get(document)['position_map']
 
 
 def _chapter_id(content_db, book_id, title):
@@ -213,38 +209,33 @@ def test_unknown_document_returns_empty_even_if_peer_down(distill, monkeypatch):
 @pytest.fixture
 def plainly(test_db_path, tmp_path, monkeypatch):
     from plainly import app_base, config, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
     monkeypatch.setattr(config, 'EPUB_CACHE_DIR', tmp_path / 'plainly-epub-cache')
     monkeypatch.setattr(config, 'STATIC_DIR', tmp_path / 'static')
-    # app_base is built once at import: swap in this test's user DB and password store.
-    monkeypatch.setitem(app_base.app.extensions, 'kosync_user_db', UserDatabase(tmp_path / 'plainly_user.db'))
-    monkeypatch.setitem(app_base.app.extensions, 'device_passwords', DevicePasswordStore(tmp_path / 'device_passwords.db'))
+    users = UserDatabase(tmp_path / 'plainly_user.db')
+    app = app_base.create_app(db, users)
+    app.extensions['device_passwords'] = DevicePasswordStore(tmp_path / 'device_passwords.db')
     book_id = db.add_book(title='Peer', author='A', filename='peer.txt', full_text='x')
     db.add_chapter(book_id, 1, 'One', 'S', 'Orig a.\nOrig b.\nOrig c.', modern_english_text='Plain a.\nPlain b.\nSide c.')
-    app_base.app.testing = True
-    return app_base.app.test_client(), db, book_id
+    app.testing = True
+    return app.test_client(), db, book_id
 
 
 def test_side_by_side_and_summary_web_progress_for_plainly(plainly, monkeypatch):
-    from plainly import app_base
     client, db, book_id = plainly
-    password = app_base.app.extensions['device_passwords'].create(ALLOWED, 'Oasis')[1]
+    password = client.application.extensions['device_passwords'].create(ALLOWED, 'Oasis')[1]
     document = _download(client, f'/opds/books/{book_id}.epub', password)
     cid = db.get_chapters(book_id)[0]['id']
-    user_db = app_base.app.extensions['kosync_user_db']
+    user_db = client.application.extensions['kosync_user_db']
     uid = user_db.upsert_user_by_email(ALLOWED)
     _web_read(db, user_db, uid, book_id, 'summary', f'{cid}.0')
     assert _get(client, password, document).json == {}  # summary mode is not in the EPUB
     _web_read(db, user_db, uid, book_id, 'side_by_side', f'{cid}.2')
     got = _get(client, password, document).json
-    assert got['progress'] == unit_to_xpointer(f'u{cid}-2', _map(app_base.app.extensions['kosync_user_db'], document))[0]
+    assert got['progress'] == unit_to_xpointer(f'u{cid}-2', _map(client.application.extensions['kosync_user_db'], document))[0]
 
 
 def test_plainly_document_forwarded_from_distill(distill, plainly, monkeypatch):
-    from plainly import app_base
     d_client, *_, password = distill
     p_client, db, book_id = plainly
     document = _download(p_client, f'/opds/books/{book_id}.epub', password)
@@ -259,7 +250,7 @@ def test_plainly_document_forwarded_from_distill(distill, plainly, monkeypatch):
     assert _put(d_client, password, document, progress).status_code == 200
     assert _get(d_client, password, document).json['progress'] == progress
     cid = db.get_chapters(book_id)[0]['id']
-    user_db = app_base.app.extensions['kosync_user_db']
+    user_db = p_client.application.extensions['kosync_user_db']
     uid = user_db.upsert_user_by_email(ALLOWED)
     assert _web_marker(user_db, uid, book_id, 'plain')[0] == f'{cid}.1'
 
@@ -268,20 +259,18 @@ def test_plainly_build_survives_content_db_replacement(plainly, test_db_path, tm
     # The Plainly runbook copies a local database.db over the VM's. Builds must not
     # live there, or every Kindle download made before the copy stops syncing.
     import shutil
-    from plainly import app_base, models
-    from plainly.routes import common
+    from plainly import models
     client, db, book_id = plainly
     replacement = tmp_path / 'replacement.db'
     shutil.copy(test_db_path, replacement)  # the "local" copy, made before any download
-    password = app_base.app.extensions['device_passwords'].create(ALLOWED, 'Oasis')[1]
+    password = client.application.extensions['device_passwords'].create(ALLOWED, 'Oasis')[1]
     document = _download(client, f'/opds/books/{book_id}.epub', password)
-    position_map = _builds_map(app_base, document)
+    position_map = _builds_map(client, document)
     swapped = models.Database(db_path=replacement)
-    monkeypatch.setattr(common, 'db', swapped)
-    monkeypatch.setattr(app_base, 'db', swapped)
+    monkeypatch.setitem(client.application.config, 'CONTENT_DB', swapped)
     cid = swapped.get_chapters(book_id)[0]['id']
     assert _put(client, password, document, unit_to_xpointer(f'u{cid}-2', position_map)[0]).status_code == 200
-    user_db = app_base.app.extensions['kosync_user_db']
+    user_db = client.application.extensions['kosync_user_db']
     uid = user_db.upsert_user_by_email(ALLOWED)
     assert _web_marker(user_db, uid, book_id, 'plain')[0] == f'{cid}.2'
 
@@ -289,10 +278,9 @@ def test_plainly_build_survives_content_db_replacement(plainly, test_db_path, tm
 def test_plainly_only_user_syncs_through_distill(distill, plainly, monkeypatch):
     # /summra/kosync always reaches Distill; a Plainly invitee is not on Distill's
     # allowlist, so Distill must hand the request to Plainly instead of refusing it.
-    from plainly import app_base
     d_client = distill[0]
     p_client, db, book_id = plainly
-    password = app_base.app.extensions['device_passwords'].create('invitee@example.com', 'Kindle')[1]
+    password = p_client.application.extensions['device_passwords'].create('invitee@example.com', 'Kindle')[1]
     monkeypatch.setenv('KOSYNC_PEER_URL', 'http://peer/kosync')
 
     def forward(peer_url, method, path, headers, body):

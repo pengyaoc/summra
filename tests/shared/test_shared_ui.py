@@ -47,7 +47,7 @@ def test_app_templates_win_over_shared(tmp_path, monkeypatch):
 
 def test_plainly_serves_shared_static():
     from plainly import app_base
-    resp = app_base.app.test_client().get('/static/shared/.gitkeep')
+    resp = app_base.create_app().test_client().get('/static/shared/.gitkeep')
     assert resp.status_code == 200
 
 

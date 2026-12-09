@@ -164,6 +164,7 @@ test("continuous reader restores each mode's latest in-session marker", async ()
     const readerSandbox = {
         clearTimeout,
         setTimeout,
+        document: { getElementById: () => null },
         window: {
             authModule: {
                 queueReaderMutation: async mutation => {

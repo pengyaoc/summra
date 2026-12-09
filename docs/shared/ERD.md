@@ -1,5 +1,29 @@
 # Shared platform — Engineering Reference
 
+## Reference design
+
+Plainly and Distill are separate Flask applications over one reader platform. Each app factory installs its own content-store provider, user store and `ReaderConfig` on the Flask instance. The progress, Library, sign-in status and Kindle routes resolve those dependencies from the active instance. The web reader, recordings, EPUB builder and KOReader sync share infrastructure through app adapters. `shared/` has no imports from either app.
+
+### Data ownership
+
+| Store | Entities and relationships |
+|---|---|
+| App content database | `books` own `chapters`. Each book has one `reader_revision` and at most one published `reader_version`. `reader_unit` is keyed by book, mode and ordinal, and identifies a chapter position. `chapter_audio` is keyed by chapter and mode, with recording and optional deploy storage keys. |
+| App user database | `users` own `book_reading_state` by book. Each book state owns `mode_reading_state` by mode. `progress_mutation` records mutation IDs and device sequence numbers for deduplication. `user_hint_seen` records one row per user and hint. Book and chapter IDs across SQLite files are logical references. |
+| App user database, KOReader | `epub_builds` maps a downloaded document checksum to its book and position map. `koreader_progress` stores device sync state. Build history survives content DB replacement and cache eviction. |
+| Device stores | Web pairing requests, sessions and one-use form tokens are stored separately from user projections. KOReader credentials are revocable device passwords, shared across apps that use the same configured password DB. Each app enforces its own access policy. |
+| Media and caches | Content-addressed media bytes live on disk. An EPUB and its position map are cached by app, book and full rendering checksum. Superseded files are eligible for cleanup after 24 hours of inactivity when a new build is written. |
+
+### Request and consistency boundaries
+
+- Authenticate before any Kindle dispatch. Apache supplies the web identity in production. The pairing flow establishes web Kindle sessions, and OPDS and KOReader sync authenticate the device through their own entry points. Personal progress, Library and sign-in status are private.
+- Source tables own text and images. SQL triggers mark affected books dirty. The next reader access compiles under a write lock and publishes one version. Manifest structure, segment coordinates and source chapter text are read from a consistent SQLite snapshot. The manifest ETag includes the book metadata and representation.
+- Only a segment URL with the matching content version is immutable. An old version returns HTTP 409 with `no-store`, including when that update removed the requested segment. Unversioned requests revalidate. The browser caches matching content by book, version, mode and segment.
+- Progress writes resolve incoming markers against a published text version. Current place and furthest qualified place are separate, as are book completion and mode position. A book's product policy determines whether automatic completion is allowed.
+- Schema helpers participate in the caller's SQLite transaction. App migrations acquire the lock before changing tables. File installs publish bytes before referencing them from a committed row.
+
+The dated sections below record implementation history and device-specific decisions.
+
 ## 2026-12-05 — MiuRead HTTPS compatibility on the Kindle
 
 The device-local MiuRead 6.6.6 patch uses the Kindle CA bundle when KOReader's
@@ -916,7 +940,7 @@ Shared assets live in `shared/static/` (`css/base.css`, `reader.css`, `kindle.cs
 
 **Apache follows that symlink only with `Options -Indexes +FollowSymLinks` on the static `<Directory>`.** Keep that option when installing `deploy/plainly/summra.conf` and confirm `/plainly/static/shared/css/base.css` returns 200 (the static Alias serves it, so Apache gzip applies).
 
-Segment URLs carry the manifest's content version (`.../segments/<id>?mode=<m>&v=<content_version>`). The server ignores `v`; it exists so a re-imported book (same book id, bumped `reader_version.version`) misses the 1-year `immutable` HTTP cache. The IndexedDB cache is keyed on `[book_id, content_version, mode, segment_id]`, so it is invalidated by the same version bump.
+Segment URLs carry the manifest's content version (`.../segments/<id>?mode=<m>&v=<content_version>`). The server grants a 1-year immutable cache lifetime to a matching version and returns HTTP 409 for a stale version. Unversioned requests revalidate. IndexedDB uses `[book_id, content_version, mode, segment_id]` as its key.
 
 Plainly's `app.min.js` is built by esbuild from `app.js`, which imports `shared/static/js/platform.js`; `npm run build:check` fails if the bundle is stale. Distill loads `platform.js` as a native module and has no bundle.
 

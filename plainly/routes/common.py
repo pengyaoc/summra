@@ -1,18 +1,25 @@
-"""Shared context and helpers for the route blueprints in plainly/routes/.
-
-`db` and `config` are set by app_base.py immediately after the Flask app,
-database, and config are created — before any blueprint using this module
-is registered. This mirrors the existing pattern in auth_routes.py /
-progress_routes.py (`user_db = None`, set externally), and avoids what
-would otherwise be a circular import: app_base.py must import these
-blueprint modules to register them, so the blueprint modules can't import
-app_base.py back to reach `db`/`config` at their own import time.
-"""
+"""Plainly's request-scoped database, URL and presentation helpers."""
 from flask import request
 
-# Set by app_base.py.
-db = None
-config = None
+from plainly.models import author_name_to_slug as author_name_to_slug
+from shared.web import get_content_db
+
+
+def content_db():
+    return get_content_db()
+
+
+def cover_url(cover):
+    """Convert a stored cover path into the established frontend URL."""
+    if not cover or cover.startswith(('http://', 'https://', '//')):
+        return cover
+    path = cover.lstrip('/')
+    return f'/{path}' if path.startswith('static/') else f'/static/{path}'
+
+
+def absolute_cover_url(cover):
+    url = cover_url(cover)
+    return site_origin() + url if url and url.startswith('/static/') else url
 
 
 def site_origin() -> str:
@@ -22,38 +29,6 @@ def site_origin() -> str:
     dev) without hardcoding a domain.
     """
     return request.url_root.rstrip('/')
-
-
-def author_name_to_slug(name):
-    """Convert author name to lowercase-hyphen slug format.
-
-    Examples:
-        "H. G. Wells" -> "h-g-wells"
-        "Jack London" -> "jack-london"
-        "Charles Dickens" -> "charles-dickens"
-    """
-    import re
-    # Remove special characters, convert to lowercase, replace spaces with hyphens
-    slug = name.lower()
-    slug = re.sub(r'[^a-z0-9\s-]', '', slug)  # Remove non-alphanumeric except spaces and hyphens
-    slug = re.sub(r'\s+', '-', slug)  # Replace spaces with hyphens
-    slug = re.sub(r'-+', '-', slug)  # Replace multiple hyphens with single hyphen
-    slug = slug.strip('-')  # Remove leading/trailing hyphens
-    return slug
-
-
-def slug_to_author_name(slug):
-    """Convert lowercase-hyphen slug back to author name for database lookup.
-
-    This searches the database for an author whose slugified name matches the slug.
-    Returns the actual author name from the database or None if not found.
-    """
-    # Get all authors and find match
-    authors = db.get_all_authors()
-    for author in authors:
-        if author_name_to_slug(author['name']) == slug:
-            return author['name']
-    return None
 
 
 def build_breadcrumbs(page_type, **kwargs):

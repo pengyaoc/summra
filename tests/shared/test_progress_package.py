@@ -9,12 +9,10 @@ class _ContentStub:
     get_book = staticmethod(lambda book_id: None)
 
 
-def test_progress_blueprint_registers_on_bare_app(tmp_path, monkeypatch):
+def test_progress_blueprint_registers_on_bare_app(tmp_path):
     users = user_models.UserDatabase(tmp_path / 'u.db')
-    monkeypatch.setattr(routes, 'user_db', users)
-    monkeypatch.setattr(routes, 'content_db', _ContentStub())
-
     app = Flask(__name__)
+    app.extensions.update(reader_user_db=users, reader_content_db=_ContentStub)
     init_pchauth(app, AuthConfig(mode='off'),
                  upsert_user=lambda identity: users.upsert_user_by_email(identity.email))
     app.register_blueprint(routes.progress_bp)
@@ -53,11 +51,11 @@ class _StubUsers:
         ]
 
 
-def test_library_cards_use_content_hooks_not_sql(monkeypatch):
-    monkeypatch.setattr(routes, 'user_db', _StubUsers())
-    monkeypatch.setattr(routes, 'content_db', _SchemaFreeContent())
-
-    cards = routes.library_cards(1)
+def test_library_cards_use_content_hooks_not_sql():
+    app = Flask(__name__)
+    app.extensions.update(reader_user_db=_StubUsers(), reader_content_db=_SchemaFreeContent)
+    with app.app_context():
+        cards = routes.library_cards(1)
 
     reading = cards['continue_reading']
     assert [c['id'] for c in reading] == [1]
@@ -69,7 +67,7 @@ def test_library_cards_use_content_hooks_not_sql(monkeypatch):
     assert cards['finished'][0]['current_chapter'] is None
 
 
-def test_library_cards_batch_word_totals_without_manifests(monkeypatch):
+def test_library_cards_batch_word_totals_without_manifests():
     content = _SchemaFreeContent()
     calls = []
 
@@ -79,7 +77,8 @@ def test_library_cards_batch_word_totals_without_manifests(monkeypatch):
 
     content.library_word_totals = totals
     content.get_reader_manifest = lambda *a: (_ for _ in ()).throw(AssertionError('full manifest requested'))
-    monkeypatch.setattr(routes, 'user_db', _StubUsers())
-    monkeypatch.setattr(routes, 'content_db', content)
-    assert routes.library_cards(1)['continue_reading'][0]['furthest_percentage'] == 25
+    app = Flask(__name__)
+    app.extensions.update(reader_user_db=_StubUsers(), reader_content_db=lambda: content)
+    with app.app_context():
+        assert routes.library_cards(1)['continue_reading'][0]['furthest_percentage'] == 25
     assert calls == [[1]]

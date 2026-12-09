@@ -1,12 +1,12 @@
 # Engineering reference — index
 
-This file used to hold everything. On 2026-11-11 it was split by app. Update the file for the code you changed:
+The reference design is at the top of each component document. The detailed sections record implementation and release history.
 
 | File | Scope |
 |---|---|
-| [`shared/ERD.md`](shared/ERD.md) | The reader, Kindle e-ink mode, sign-in and progress, audio player, media policy and repository layout that both apps use. |
-| [`plainly/ERD.md`](plainly/ERD.md) | Plainly: classics, ingestion, Plain English, summaries, illustrations, discovery, SEO |
-| [`distill/ERD.md`](distill/ERD.md) | Distill: private summaries, book format, import, deploy, Listen |
+| [Shared platform](shared/ERD.md#reference-design) | Reader, Kindle, OPDS, sign-in, progress, audio and shared media |
+| [Plainly](plainly/ERD.md#reference-design) | Public classics, Plain English, summaries, illustrations and discovery |
+| [Distill](distill/ERD.md#reference-design) | Private summaries, publishing, research tables and Listen |
 
 Older references of the form "`docs/ERD.md` → *Section*" still work: find the section below.
 

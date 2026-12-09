@@ -11,7 +11,7 @@ import re
 from flask import Blueprint, request
 
 from distill.reader_config import DISTILL_READER
-from distill.routes import _card_for, _db, newest_first, reading_cards
+from distill.routes import _card_for, newest_first, reading_cards
 from shared.kindle import pages as kindle_pages
 from shared.kindle.pages import (
     CONTENTS_PAGE_SIZE, READING_ON_HOME, account_user_id, cookie_path, font_family, font_size,
@@ -22,6 +22,7 @@ from shared.progress import routes as progress_routes
 from shared.reader.blocks import block_element, block_text, format_inline
 from markupsafe import Markup
 from shared.reader.index import ReaderIndexMixin
+from shared.web import get_content_db
 
 bp = Blueprint('distill_kindle', __name__)
 
@@ -59,7 +60,7 @@ def _saved_position(book_id, chapters):
     """(chapter ordinal, block index) of the account's saved place, or None."""
     user_id = account_user_id()
     saved = kindle_pages.saved_marker(
-        progress_routes.user_db, _db(), user_id, book_id, (TEXT,)) if user_id is not None else None
+        progress_routes.progress_user_db(), get_content_db(), user_id, book_id, (TEXT,)) if user_id is not None else None
     if not saved:
         return None
     chapter_id, index, _ = saved
@@ -68,7 +69,7 @@ def _saved_position(book_id, chapters):
 
 
 def library_page():
-    db = _db()
+    db = get_content_db()
     books = newest_first(db)
     reading = reading_cards(db, account_user_id(), books) if account_user_id() is not None else []
     show = 'reading' if request.args.get('show') == 'reading' and reading else 'all'
@@ -88,10 +89,10 @@ def library_page():
 
 
 def book_page(slug):
-    book = _db().get_book_by_slug(slug)
+    book = get_content_db().get_book_by_slug(slug)
     if not book:
         return not_found_page()
-    outline = _db().get_chapter_outline(book['id'])
+    outline = get_content_db().get_chapter_outline(book['id'])
     shown, page, pages = paginate(outline, CONTENTS_PAGE_SIZE, page_number())
     saved = _saved_position(book['id'], outline)
     rows, part = [], None
@@ -117,8 +118,8 @@ def book_page(slug):
 
 
 def reader_page(slug):
-    book = _db().get_book_by_slug(slug)
-    chapters = _db().get_chapters(book['id']) if book else []
+    book = get_content_db().get_book_by_slug(slug)
+    chapters = get_content_db().get_chapters(book['id']) if book else []
     if not chapters:
         return not_found_page()
     ordinals = [c['ordinal'] for c in chapters]
@@ -185,7 +186,7 @@ def _position(db, book_id, ordinal, index, text):
 def save_progress():
     """Record the Kindle reader's page as a web-reader progress mutation
     (shared.kindle.progress.save_progress; ch is the chapter ordinal)."""
-    return shared_save_progress(DISTILL_READER, progress_routes.user_db, _db(), account_user_id(), _position)
+    return shared_save_progress(DISTILL_READER, progress_routes.progress_user_db(), get_content_db(), account_user_id(), _position)
 
 
 register_kindle_pages(bp, {

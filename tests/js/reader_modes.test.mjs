@@ -240,7 +240,7 @@ test("test_sxs_cells_use_member_cell_class", () => {
     globalThis.document.createElement = () => ({ innerHTML: "", querySelectorAll: () => [candidate] });
     const app = makeApp({ continuousReader: { mode: "side_by_side", unitsById: new Map() }, pagination: { pages: ["a", "b"], currentPage: 1 } });
     assert.equal(app.continuousMarkerOffset({ dataset: { readerAnchor: "u", readerWordCount: "4" } }), 0.5);
-    assert.deepEqual(seen, [".side-by-side-cell.left"]);
+    assert.deepEqual(seen, [".side-by-side-cell.left", ".side-by-side-cell.left"]);
 });
 
 test("Plainly's side-by-side markup is unchanged", () => {

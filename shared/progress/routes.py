@@ -1,7 +1,7 @@
 """Continuous-reader progress and Library API routes.
 
-`user_db` (shared.auth.user_models.UserDatabase) and `content_db` are set by
-the app. `content_db` is duck-typed; the surface used here is:
+The reader platform sets both stores on the Flask app. The content store
+implements this interface:
 
     get_book(book_id)
     resolve_reader_marker(book_id, marker)
@@ -19,8 +19,6 @@ from flask import Blueprint, current_app, g, jsonify, request
 from shared.auth.pchauth.flask_adapter import login_required
 
 
-user_db = None
-content_db = None
 logger = logging.getLogger(__name__)
 progress_bp = Blueprint('progress', __name__, url_prefix='/api')
 
@@ -30,8 +28,16 @@ def _marker_for(payload, key):
     return marker if isinstance(marker, dict) else None
 
 
-def _validate_book(book_id):
-    return isinstance(book_id, int) and content_db and content_db.get_book(book_id)
+def progress_user_db():
+    return current_app.extensions.get('reader_user_db')
+
+
+def _content_db():
+    return current_app.extensions['reader_content_db']()
+
+
+def _validate_book(content_db, book_id):
+    return type(book_id) is int and content_db and content_db.get_book(book_id)
 
 
 @progress_bp.route('/progress/v2/mutations', methods=['POST'])
@@ -41,7 +47,8 @@ def apply_progress_mutation():
     if not isinstance(payload, dict):
         return jsonify({'error': 'JSON mutation required'}), 400
     book_id = payload.get('book_id')
-    if not _validate_book(book_id):
+    content_db = _content_db()
+    if not _validate_book(content_db, book_id):
         return jsonify({'error': 'Unknown book'}), 400
 
     current_marker = content_db.resolve_reader_marker(book_id, _marker_for(payload, 'current_marker'))
@@ -60,15 +67,16 @@ def apply_progress_mutation():
     manifest = content_db.get_reader_manifest(book_id)
     mode_manifest = next((item for item in manifest['modes'] if item['mode'] == payload.get('mode')), None)
     config = current_app.extensions.get('reader_config')
+    dwell = payload.get('terminal_dwell_ms', 0)
     completion_allowed = (config is None or config.features.automatic_completion) and bool(
         payload.get('event_cause') == 'completion'
-        and payload.get('terminal_dwell_ms', 0) >= 2000
+        and type(dwell) in (float, int) and dwell >= 2000
         and payload.get('sequential_terminal_entry') is True
         and mode_manifest
         and mode_manifest['terminal_paragraph_id'] == current_marker['paragraph_id']
     )
     try:
-        result = user_db.apply_mutation(
+        result = progress_user_db().apply_mutation(
             g.user_id, payload, current_marker, furthest_marker, completion_allowed=completion_allowed,
         )
     except ValueError as error:
@@ -82,16 +90,21 @@ def apply_progress_mutation():
 def set_book_status(book_id):
     """Explicit book-level read/unread action; preserve the reader's place."""
     payload = request.get_json(silent=True)
-    if not _validate_book(book_id):
+    content_db = _content_db()
+    if not _validate_book(content_db, book_id):
         return jsonify({'error': 'Unknown book'}), 404
     if not isinstance(payload, dict) or payload.get('status') not in ('read', 'reading'):
         return jsonify({'error': 'Status must be read or reading'}), 400
+    user_db = progress_user_db()
     state = user_db.get_book_projection(g.user_id, book_id)
     mode_state = next((m for m in state['modes'] if m['mode'] == (state['book'] or {}).get('last_mode')), None)
     mode = mode_state['mode'] if mode_state else None
     marker = content_db.resolve_reader_marker(book_id, {**mode_state['current_marker'], 'mode': mode}) if mode_state and mode_state.get('current_marker') else None
     if not marker:
-        manifest = content_db.get_reader_manifest(book_id)
+        try:
+            manifest = content_db.get_reader_manifest(book_id)
+        except ValueError as error:
+            return jsonify({'error': str(error)}), 400
         config = current_app.extensions.get('reader_config')
         preferred = config.default_modes if config else ('summary', 'plain', 'original')
         available = [m for m in manifest['modes'] if m['first_segment_id']]
@@ -114,9 +127,9 @@ def set_book_status(book_id):
 @progress_bp.route('/progress/v2/books/<int:book_id>', methods=['GET'])
 @login_required
 def get_progress_v2(book_id):
-    if not _validate_book(book_id):
+    if not _validate_book(_content_db(), book_id):
         return jsonify({'error': 'Unknown book'}), 404
-    return jsonify({'success': True, 'projection': user_db.get_book_projection(g.user_id, book_id)})
+    return jsonify({'success': True, 'projection': progress_user_db().get_book_projection(g.user_id, book_id)})
 
 
 @progress_bp.route('/library', methods=['GET'])
@@ -132,6 +145,7 @@ def library_cards(user_id, book_id=None):
     into the first HTML so it doesn't pop in after the page loads. A book_id
     scopes a book page's lookup instead of processing the reader's whole shelf.
     """
+    user_db = progress_user_db()
     states = []
     if user_db and user_id is not None:
         states = (user_db.get_library_projection(user_id, book_id=book_id) if book_id is not None
@@ -140,6 +154,7 @@ def library_cards(user_id, book_id=None):
         return {'continue_reading': [], 'finished': []}
 
     ids = [state['book_id'] for state in states]
+    content_db = _content_db()
     books = content_db.library_books(ids)
     chapter_ids = {
         state['last_mode_state']['current_marker']['chapter_id']
@@ -190,6 +205,7 @@ def library_cards(user_id, book_id=None):
 @login_required
 def mark_hint_seen(hint_key):
     """Remember that this account has seen a one-time hint (any device)."""
+    user_db = progress_user_db()
     if hint_key not in user_db.valid_hints:
         return jsonify({'error': 'Unknown hint'}), 400
     user_db.mark_hint_seen(g.user_id, hint_key)

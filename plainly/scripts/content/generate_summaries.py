@@ -5171,12 +5171,7 @@ Now provide summaries for all {len(chapters_batch)} chapters above, following th
                 if not author_record:
                     # Author doesn't exist - create it
                     print(f"Creating author entry: {author}")
-                    conn = self.db.get_connection()
-                    cursor = conn.cursor()
-                    cursor.execute('INSERT INTO authors (name) VALUES (?)', (author,))
-                    conn.commit()
-                    author_id = cursor.lastrowid
-                    conn.close()
+                    author_id = self.db.add_author(author)
                     print(f"✓ Created author: {author} (ID: {author_id})")
                     author_record = {'id': author_id, 'name': author}
 

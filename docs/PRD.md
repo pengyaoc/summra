@@ -1,12 +1,12 @@
 # Product requirements — index
 
-This file used to hold everything. On 2026-11-11 it was split by app. Update the file for the code you changed:
+The reference design is at the top of each component document. The detailed sections record implementation and release history.
 
 | File | Scope |
 |---|---|
-| [`shared/PRD.md`](shared/PRD.md) | The reader, Kindle e-ink mode, sign-in and progress, audio player, media policy and repository layout that both apps use. |
-| [`plainly/PRD.md`](plainly/PRD.md) | Plainly: classics, ingestion, Plain English, summaries, illustrations, discovery, SEO |
-| [`distill/PRD.md`](distill/PRD.md) | Distill: private summaries, book format, import, deploy, Listen |
+| [Shared platform](shared/PRD.md#reference-design) | Reader, Kindle, OPDS, sign-in, progress, audio and shared media |
+| [Plainly](plainly/PRD.md#reference-design) | Public classics, Plain English, summaries, illustrations and discovery |
+| [Distill](distill/PRD.md#reference-design) | Private summaries, publishing, research tables and Listen |
 
 Older references of the form "`docs/PRD.md` → *Section*" still work: find the section below.
 

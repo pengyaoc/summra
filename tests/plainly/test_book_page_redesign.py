@@ -32,11 +32,9 @@ def db(test_db_path):
 @pytest.fixture
 def client(db, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def test_count_chapters(db):

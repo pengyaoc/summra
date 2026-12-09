@@ -103,13 +103,11 @@ def test_apply_redirects_removed_categories_to_where_their_books_went(test_db_pa
 
 def test_unmapped_removed_categories_redirect_to_all_categories(test_db_path, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
     db, _ = _db_with_books(test_db_path)
     old_id = next(c['id'] for c in db.get_all_categories() if c['name'] == 'Novels')
     apply_metadata(db, {**SAMPLE, 'category_redirects': {}})
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    resp = app_base.app.test_client().get(f'/categories/{old_id}')
+    app = app_base.create_app(db)
+    resp = app.test_client().get(f'/categories/{old_id}')
     assert resp.status_code == 301 and resp.headers['Location'].endswith('/categories')
 
 
@@ -120,14 +118,12 @@ def test_redirect_map_points_at_real_categories(meta):
 
 def test_old_category_urls_redirect(test_db_path, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
     db, _ = _db_with_books(test_db_path)
     old_id = next(c['id'] for c in db.get_all_categories() if c['name'] == 'Novels')
     apply_metadata(db, SAMPLE)
     fantasy = next(c['id'] for c in db.get_all_categories() if c['name'] == 'Fantasy')
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    client = app_base.app.test_client()
+    app = app_base.create_app(db)
+    client = app.test_client()
     resp = client.get(f'/categories/{old_id}')
     assert resp.status_code == 301 and resp.headers['Location'].endswith(f'/categories/{fantasy}')
     assert client.get('/categories/999999').status_code == 404

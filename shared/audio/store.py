@@ -37,7 +37,7 @@ def _columns(conn) -> set:
 
 
 def create_audio_tables(conn: sqlite3.Connection) -> None:
-    """Create the table, or bring an older one up to date. Safe to run repeatedly."""
+    """Create or upgrade the audio schema inside the caller's transaction."""
     conn.execute(f'CREATE TABLE IF NOT EXISTS chapter_audio {_TABLE}')
     columns = _columns(conn)
     if 'deploy_key' not in columns:
@@ -50,7 +50,6 @@ def create_audio_tables(conn: sqlite3.Connection) -> None:
     conn.execute(f"INSERT INTO chapter_audio_new (mode, {_COPIED}) SELECT 'summary', {_COPIED} FROM chapter_audio")
     conn.execute('DROP TABLE chapter_audio')
     conn.execute('ALTER TABLE chapter_audio_new RENAME TO chapter_audio')
-    conn.commit()
 
 
 class AudioStoreMixin:

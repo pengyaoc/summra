@@ -13,7 +13,7 @@ import tempfile
 from datetime import datetime, timezone
 
 from distill import config
-from distill.media import MediaStore
+from shared.media import MediaStore
 
 
 MEDIA_TABLES = ('images', 'cover_thumbnails', 'chapter_audio')

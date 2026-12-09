@@ -7,7 +7,7 @@ import pytest
 from shared.auth.pchauth.config import AuthConfig
 from shared.auth.user_models import UserDatabase
 
-from .conftest import HEADERS, pin_platform_globals
+from .conftest import HEADERS
 
 
 def get(client, url, **kw):
@@ -42,7 +42,6 @@ def test_library_lists_books_newest_first(app_env, sample_book, write_book):
 def test_library_with_no_progress_has_no_reading_now(tmp_path, monkeypatch):
     from distill.app_base import create_app
     from distill.models import DistillDatabase
-    pin_platform_globals(monkeypatch)
     app = create_app(DistillDatabase(tmp_path / 'c.db'), UserDatabase(tmp_path / 'u.db'), AuthConfig(mode='off'))
     response = app.test_client().get('/')
     assert response.status_code == 200

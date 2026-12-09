@@ -98,11 +98,9 @@ def db(test_db_path):
 @pytest.fixture
 def client(db, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def test_get_all_books_includes_cues(db):
@@ -140,7 +138,6 @@ def test_api_chapters_include_reading_time_from_text(client, db):
 def test_author_and_related_book_lists_include_cues(db):
     """Author pages and "You may also like" render the shared book card,
     which shows the level and reading time."""
-    from plainly import models
     conn = db.get_connection()
     conn.execute("INSERT INTO authors (name) VALUES ('A')")
     author_id = conn.execute("SELECT id FROM authors WHERE name = 'A'").fetchone()[0]

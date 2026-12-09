@@ -8,6 +8,8 @@ Tests CRUD operations, constraints, and relationships for all tables:
 
 import sys
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import pytest
 
@@ -24,6 +26,40 @@ class TestDatabase:
         db = models.Database(db_path=test_db_path)
         yield db
         # Cleanup handled by conftest.py cleanup_test_artifacts
+
+    def test_failed_write_closes_its_connection(self, temp_db, monkeypatch):
+        temp_db.add_book('Original', 'Author', 'repeat.txt', 'Text')
+        connection = temp_db.get_connection()
+        monkeypatch.setattr(temp_db, 'get_connection', lambda: connection)
+        with pytest.raises(sqlite3.IntegrityError):
+            temp_db.add_book('Duplicate', 'Author', 'repeat.txt', 'Text')
+        with pytest.raises(sqlite3.ProgrammingError, match='closed'):
+            connection.execute('SELECT 1')
+
+    def test_section_update_keeps_existing_chapters_attached(self, temp_db):
+        book = temp_db.add_book('Original', 'Author', 'original.txt', 'Text')
+        section = temp_db.add_book_section(book, 'Part', 1, 'Original title')
+        chapter = temp_db.add_chapter(book, 1, 'One', 'Summary', section_id=section)
+        assert temp_db.add_book_section(book, 'Part', 1, 'Revised title') == section
+        assert temp_db.get_chapter(book, 1)['id'] == chapter
+        assert temp_db.get_chapter(book, 1)['section_id'] == section
+        assert temp_db.get_book_sections(book)[0]['section_title'] == 'Revised title'
+
+    def test_fresh_and_upgraded_databases_support_ranked_links(self, temp_db):
+        first = temp_db.add_book('First', 'Author', 'first.txt', 'Text')
+        second = temp_db.add_book('Second', 'Another Author', 'second.txt', 'Text')
+        suggestions = [{'title': 'Second', 'author': 'Another Author'}] * 2
+
+        temp_db.save_similar_books(first, suggestions)
+        assert [row['id'] for row in temp_db.get_similar_books(first)] == [second]
+        with closing(temp_db.get_connection()) as conn, conn:
+            conn.execute('DROP TABLE similar_books')
+            conn.execute("INSERT INTO authors (name) VALUES ('H. G. Wells')")
+
+        upgraded = models.Database(temp_db.db_path)
+        assert upgraded.get_author_by_slug('h-g-wells')['name'] == 'H. G. Wells'
+        upgraded.save_similar_books(first, suggestions)
+        assert [row['id'] for row in models.Database(temp_db.db_path).get_similar_books(first)] == [second]
 
     def test_add_book(self, temp_db):
         """Test adding a book to database"""

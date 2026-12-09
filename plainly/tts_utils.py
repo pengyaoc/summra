@@ -37,8 +37,8 @@ def clean_text_for_speech(text: str) -> str:
     cleaned = re.sub(r'<[^>]+>', '', cleaned)  # HTML tags
 
     # Replace special typography with standard characters
-    cleaned = cleaned.replace('"', '"').replace('"', '"')
-    cleaned = cleaned.replace(''', "'").replace(''', "'")
+    cleaned = cleaned.replace('“', '"').replace('”', '"')
+    cleaned = cleaned.replace('‘', "'").replace('’', "'")
     cleaned = cleaned.replace('«', '"').replace('»', '"')
     cleaned = cleaned.replace('…', '...')
     cleaned = cleaned.replace('—', ' - ').replace('–', ' - ')
@@ -60,76 +60,31 @@ def clean_text_for_speech(text: str) -> str:
     return cleaned
 
 
-def check_cached_audio(audio_id: str, tts_output_dir: Path, static_dir: Path) -> Optional[Dict[str, Any]]:
-    """
-    Check for pre-generated cached audio files with prioritization.
+_RECORDING_FORMATS = (
+    ('.m4a', 'recorded'),
+    ('_gemini.opus', 'gemini-opus'),
+    ('_gemini.wav', 'gemini'),
+    ('_vits.wav', 'vits'),
+    ('_complete.wav', 'vits_legacy'),
+)
 
-    Priority order: Recorded > Opus > Gemini WAV > VITS > Legacy complete
 
-    Args:
-        audio_id: Unique identifier for the audio (e.g., "book_1_concise")
-        tts_output_dir: Directory where audio files are stored
-        static_dir: Static files root that audio URLs are relative to
-
-    Returns:
-        Dict with audio info if found, None otherwise:
-        {
-            'audio_url': str,  # URL path to serve
-            'provider': str,   # Provider name
-            'cached': bool     # Always True for cached files
-        }
-    """
+def find_cached_audio(audio_id: str, tts_output_dir: Path) -> Optional[tuple[Path, str]]:
+    """Find the first available recording in playback priority order."""
     if not audio_id:
         return None
-
-    # Recorded by plainly/scripts/audio/record_summaries.py
-    recorded_path = tts_output_dir / f"{audio_id}.m4a"
-    if recorded_path.exists():
-        relative_path = str(recorded_path.relative_to(static_dir))
-        return {
-            'audio_url': f'/static/{relative_path}',
-            'provider': 'recorded',
-            'cached': True
-        }
-
-    # Priority 1: Check for Opus (compressed, optimized for speech)
-    opus_path = tts_output_dir / f"{audio_id}_gemini.opus"
-    if opus_path.exists():
-        relative_path = str(opus_path.relative_to(static_dir))
-        return {
-            'audio_url': f'/static/{relative_path}',
-            'provider': 'gemini-opus',
-            'cached': True
-        }
-
-    # Priority 2: Check for Gemini TTS WAV (pre-generated offline, fallback)
-    gemini_path = tts_output_dir / f"{audio_id}_gemini.wav"
-    if gemini_path.exists():
-        relative_path = str(gemini_path.relative_to(static_dir))
-        return {
-            'audio_url': f'/static/{relative_path}',
-            'provider': 'gemini',
-            'cached': True
-        }
-
-    # Priority 3: Check for VITS TTS (previously generated)
-    vits_path = tts_output_dir / f"{audio_id}_vits.wav"
-    if vits_path.exists():
-        relative_path = str(vits_path.relative_to(static_dir))
-        return {
-            'audio_url': f'/static/{relative_path}',
-            'provider': 'vits',
-            'cached': True
-        }
-
-    # Priority 4: Check for legacy concatenated audio (backward compatibility)
-    legacy_path = tts_output_dir / f"{audio_id}_complete.wav"
-    if legacy_path.exists():
-        relative_path = str(legacy_path.relative_to(static_dir))
-        return {
-            'audio_url': f'/static/{relative_path}',
-            'provider': 'vits_legacy',
-            'cached': True
-        }
-
+    for suffix, provider in _RECORDING_FORMATS:
+        path = tts_output_dir / f'{audio_id}{suffix}'
+        if path.is_file():
+            return path, provider
     return None
+
+
+def check_cached_audio(audio_id: str, tts_output_dir: Path, static_dir: Path) -> Optional[Dict[str, Any]]:
+    """Return the URL and provider for a pre-recorded file."""
+    recording = find_cached_audio(audio_id, tts_output_dir)
+    if recording is None:
+        return None
+    path, provider = recording
+    return {'audio_url': f'/static/{path.relative_to(static_dir).as_posix()}',
+            'provider': provider, 'cached': True}

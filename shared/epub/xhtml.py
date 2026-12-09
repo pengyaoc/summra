@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from shared.epub.model import EpubElement
-from shared.reader.blocks import _EM_RE, _STRONG_RE
+from shared.reader.blocks import add_emphasis
 
 NOTE_MARK = '†'
 
@@ -16,7 +16,7 @@ NOTE_MARK = '†'
 def xml_inline(text) -> str:
     """Escape, then **bold** / *italic*; escape only if markup would cross."""
     plain = escape((text or '').strip())
-    marked = _EM_RE.sub(r'<em>\1</em>', _STRONG_RE.sub(r'<strong>\1</strong>', plain))
+    marked = add_emphasis(plain)
     try:
         ET.fromstring(f'<x>{marked}</x>')
     except ET.ParseError:

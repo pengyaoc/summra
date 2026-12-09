@@ -50,7 +50,6 @@ BOOKS = [
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
     ids = [db.add_book(title=book[0], author='Anon', filename=f'{book[0]}.txt', full_text='x') for book in BOOKS]
     conn = db.get_connection()
@@ -62,10 +61,9 @@ def client(test_db_path, monkeypatch):
                      (cefr, words, slug, f'covers/{book_id}.png', atos, interest, lists, book_id))
     conn.commit()
     conn.close()
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def _grid(body):

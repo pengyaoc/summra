@@ -5,10 +5,8 @@ import pytest
 from PIL import Image
 
 from distill.models import DistillDatabase
-from shared.auth import whoami
 from shared.auth.pchauth.config import AuthConfig
 from shared.auth.user_models import UserDatabase
-from shared.progress import routes as progress_routes
 
 SAMPLE_BOOK = {
     'format': 1, 'slug': 'my-book', 'title': 'My Book', 'author': 'A. Writer',
@@ -53,18 +51,8 @@ ALLOWED = 'me@example.com'
 HEADERS = {'X-Remote-Email': ALLOWED}
 
 
-def pin_platform_globals(monkeypatch):
-    # The reader platform keeps its db handles in module globals (last install
-    # wins). Pin them to their current values first so monkeypatch restores
-    # them and Plainly tests in the same process are unaffected.
-    for module, name in ((progress_routes, 'user_db'), (progress_routes, 'content_db'), (whoami, 'user_db')):
-        monkeypatch.setattr(module, name, getattr(module, name))
-
-
 @pytest.fixture
-def app_env(tmp_path, monkeypatch, sample_book, write_book):
-    pin_platform_globals(monkeypatch)
-
+def app_env(tmp_path, sample_book, write_book):
     from distill.app_base import create_app
     content_db = DistillDatabase(tmp_path / 'distill.db')
     book_id = content_db.import_book(write_book(sample_book))

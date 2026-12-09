@@ -19,7 +19,7 @@ bp = Blueprint('authors', __name__)
 @bp.route('/api/books/by-author/<path:author_name>', methods=['GET'])
 def get_books_by_author(author_name):
     """Get all books by a specific author"""
-    db = common.db
+    db = common.content_db()
     try:
         # Decode URL-encoded author name
         from urllib.parse import unquote
@@ -42,7 +42,7 @@ def get_books_by_author(author_name):
 
             # Check if cover image exists
             if book.get('cover_image_url'):
-                book_data['cover_image_url'] = book['cover_image_url']
+                book_data['cover_image_url'] = common.cover_url(book['cover_image_url'])
             else:
                 # Check for static cover file
                 cover_path = os.path.join(current_app.static_folder, 'covers', f"{book['id']}.webp")
@@ -75,25 +75,14 @@ def serve_cover(filename):
 @bp.route('/authors/<path:author_slug>')
 def author_page(author_slug):
     """Server-side rendering for author pages (SEO)"""
-    db = common.db
+    db = common.content_db()
     site_origin = common.site_origin
 
-    # Convert slug back to author name
-    author_name = common.slug_to_author_name(author_slug)
-
-    if not author_name:
-        # Author not found
-        return render_template('index.html'), 404
-
-    author = db.get_author_by_name(author_name)
-
+    author = db.get_author_by_slug(author_slug)
     if not author:
-        # Return 404 but still render the SPA shell
         return render_template('index.html'), 404
 
-    # Get books by this author
-    books = db.get_books_by_author_id(author['id'], limit=100) if author.get('id') else []
-
+    author_name = author['name']
     # Prepare meta tags
     meta_title = f"{author_name} - Author Profile | Plainly"
     meta_description = f"Explore books and summaries by {author_name}."
@@ -147,24 +136,16 @@ def author_page(author_slug):
 @bp.route('/api/authors/<path:author_slug>', methods=['GET'])
 def get_author(author_slug):
     """Get author details by slug"""
-    db = common.db
+    db = common.content_db()
     author_name = None
     try:
-        # Convert slug back to author name
-        author_name = common.slug_to_author_name(author_slug)
-
-        if not author_name:
-            return jsonify({
-                'success': False,
-                'error': 'Author not found'
-            }), 404
-
-        author = db.get_author_by_name(author_name)
+        author = db.get_author_by_slug(author_slug)
         if not author:
             return jsonify({
                 'success': False,
                 'error': 'Author not found'
             }), 404
+        author_name = author['name']
 
         # Parse other_books field (comma-separated string)
         other_books = []
@@ -200,24 +181,16 @@ def get_author(author_slug):
 @bp.route('/api/authors/<path:author_slug>/books', methods=['GET'])
 def get_author_books(author_slug):
     """Get all books by an author"""
-    db = common.db
+    db = common.content_db()
     author_name = None
     try:
-        # Convert slug back to author name
-        author_name = common.slug_to_author_name(author_slug)
-
-        if not author_name:
-            return jsonify({
-                'success': False,
-                'error': 'Author not found'
-            }), 404
-
-        author = db.get_author_by_name(author_name)
+        author = db.get_author_by_slug(author_slug)
         if not author:
             return jsonify({
                 'success': False,
                 'error': 'Author not found'
             }), 404
+        author_name = author['name']
 
         # Get all books by this author
         books = db.get_books_by_author_id(author['id'], limit=100) if author.get('id') else []
@@ -230,13 +203,10 @@ def get_author_books(author_slug):
                 'title': book['title'],
                 'author': book['author'],
                 'slug': book.get('slug', ''),
-                'cover_image_url': book.get('cover_image_url', ''),
+                'cover_image_url': common.cover_url(book.get('cover_image_url', '')),
                 'word_count': book.get('word_count', 0)
             }
 
-            # Convert cover image path to URL
-            if book_info['cover_image_url'] and not book_info['cover_image_url'].startswith('http'):
-                book_info['cover_image_url'] = f"/static/{book_info['cover_image_url']}"
 
             books_data.append(book_info)
 

@@ -33,7 +33,6 @@ def test_fire_tablets_and_other_browsers_are_not(ua):
 @pytest.fixture
 def client(test_db_path, monkeypatch):
     from plainly import app_base, models
-    from plainly.routes import common
     db = models.Database(db_path=test_db_path)
     book = db.add_book(title='Moby & Dick', author='Herman Melville', filename='pg2701.txt', full_text='x')
     db.update_book_slug(book, 'moby-dick')
@@ -45,19 +44,15 @@ def client(test_db_path, monkeypatch):
     other = db.add_book(title='Zeta Original Only', author='Anon', filename='z.txt', full_text='x')
     db.update_book_slug(other, 'zeta')
     db.add_chapter(other, 1, 'One', 's', chapter_text='Only the original.')
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
     # Reading progress goes to a throwaway user DB; signed out unless a test
     # signs in (the auth boundary is kindle._signed_in_user_id).
-    from shared.progress import routes as progress_routes
     from shared.auth import user_models
     from plainly.routes import kindle
     users = user_models.UserDatabase(test_db_path.with_name(test_db_path.stem + '_users.db'))
-    monkeypatch.setattr(progress_routes, 'user_db', users)
-    monkeypatch.setattr(progress_routes, 'content_db', db)
     monkeypatch.setattr(kindle, '_signed_in_user_id', lambda: None)
-    app_base.app.testing = True
-    c = app_base.app.test_client()
+    app = app_base.create_app(db, users)
+    app.testing = True
+    c = app.test_client()
     c.book_id = book
     c.users = users
     c.db = db
@@ -96,10 +91,9 @@ def test_library_search_filters_by_title_or_author(client):
 
 
 def test_library_paginates_instead_of_scrolling(client):
-    from plainly.routes import common
     for i in range(12):
-        b = common.db.add_book(title=f'Book {i:02d}', author='A', filename=f'b{i}.txt', full_text='x')
-        common.db.update_book_slug(b, f'book-{i}')
+        b = client.application.config['CONTENT_DB'].add_book(title=f'Book {i:02d}', author='A', filename=f'b{i}.txt', full_text='x')
+        client.application.config['CONTENT_DB'].update_book_slug(b, f'book-{i}')
     html = body(kget(client, '/?show=all'))
     assert 'Book 00' in html and 'Zeta Original Only' not in html
     assert re.search(r'href="/\?show=all&amp;page=2"', html)
@@ -206,8 +200,7 @@ def test_continue_reading_from_last_book_cookie(client):
 
 
 def test_reader_renders_underscore_and_asterisk_italics_like_the_web_reader(client):
-    from plainly.routes import common
-    common.db.add_chapter(client.book_id, 2, 'The Carpet-Bag', 's',
+    client.application.config['CONTENT_DB'].add_chapter(client.book_id, 2, 'The Carpet-Bag', 's',
                           modern_english_text='"_You_ want it," said *she*, <b>not</b> snake_case_name.')
     html = body(kget(client, '/books/moby-dick/read?ch=2'))
     assert '<em>You</em> want it," said <em>she</em>, &lt;b&gt;not&lt;/b&gt; snake_case_name.' in html.replace('&#34;', '"')

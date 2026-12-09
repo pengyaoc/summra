@@ -6,12 +6,11 @@ JSON/HTML shape against a seeded temp database, so moving route handlers
 into plainly/routes/*.py blueprints can be verified to not change behavior.
 
 Every test seeds its own isolated Database (see the `db` fixture) and
-monkeypatches it onto the shared `app_base.db` singleton, so tests don't
+passes it to the application factory, so tests don't
 touch the real data/database.db and don't depend on run order.
 """
 import pytest
 
-from _reload import purge_app_modules
 
 
 @pytest.fixture
@@ -70,14 +69,9 @@ def db(test_db_path):
 @pytest.fixture
 def client(db, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
-    # Route handlers live in plainly/routes/*.py and read common.db (injected
-    # by app_base.py at import time) rather than app_base.db directly — see
-    # plainly/routes/common.py — so both must be patched for a full swap.
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 # ---------------------------------------------------------------------------
@@ -350,30 +344,12 @@ def test_blog_routes_absent_when_flag_off(client):
 
 @pytest.fixture
 def blog_client(db, monkeypatch):
-    """A test client with FEATURE_BLOG forced on and app_base reloaded so
-    the blog blueprint routes register (they're read at module-import time)."""
-    import importlib
-    import sys
-    from plainly import config as _config
+    from plainly import app_base, config
 
-    monkeypatch.setattr(_config, 'FEATURE_BLOG', True, raising=False)
-    purge_app_modules()
-    sys.modules['plainly.config'] = _config
-
-    app_base = importlib.import_module('plainly.app_base')
-    from plainly.routes import common
-    # Reloading app_base re-executes `db = models.Database()` (a fresh
-    # instance pointing at the REAL config.DATABASE_PATH) and re-injects it
-    # into common.db — patch that too, or route handlers read real data.
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    yield app_base.app.test_client()
-
-    # Restore a clean plainly.app_base for any test running after this one.
-    sys.modules.pop('plainly.app_base', None)
-    monkeypatch.setattr(_config, 'FEATURE_BLOG', False, raising=False)
-    importlib.import_module('plainly.app_base')
+    monkeypatch.setattr(config, 'FEATURE_BLOG', True)
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def test_blog_index_page_when_flag_on(blog_client):

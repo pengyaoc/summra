@@ -30,16 +30,24 @@ def make_reader_blueprint(get_content_db: Callable[[], Any], cache_visibility: s
 
     @bp.route('/api/reader/books/<int:book_id>/segments/<segment_id>', methods=['GET'])
     def get_reader_segment(book_id, segment_id):
-        """Return one bounded, immutable reader segment for a mode."""
+        """Return one bounded segment, immutable only at its current version URL."""
         mode = request.args.get('mode', '')
         db = get_content_db()
         try:
             segment = db.get_reader_segment(book_id, segment_id, mode)
+            version = request.args.get('v')
+            if version is not None:
+                latest = segment if segment else db.get_reader_manifest(book_id)
+                if version != str(latest['content_version']):
+                    return jsonify({'success': False, 'error': 'Reader content changed'}), 409, {'Cache-Control': 'no-store'}
             if not segment:
                 return jsonify({'success': False, 'error': 'Segment not found'}), 404
             response = make_response(jsonify({'success': True, 'segment': segment}))
             response.set_etag(segment['etag'])
-            response.headers['Cache-Control'] = f'{cache_visibility}, max-age=31536000, immutable'
+            response.headers['Cache-Control'] = (
+                f'{cache_visibility}, max-age=31536000, immutable' if version is not None
+                else f'{cache_visibility}, no-cache'
+            )
             return response.make_conditional(request)
         except ValueError as error:
             return jsonify({'success': False, 'error': str(error)}), 404
@@ -50,7 +58,9 @@ def make_reader_blueprint(get_content_db: Callable[[], Any], cache_visibility: s
     @bp.route('/api/reader/books/<int:book_id>/map', methods=['POST'])
     def map_reader_marker(book_id):
         """Map a marker across modes without treating it as progress."""
-        payload = request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({'success': False, 'error': 'A marker is required'}), 400
         marker = payload.get('marker')
         target_mode = payload.get('target_mode')
         if not isinstance(marker, dict):
@@ -69,7 +79,9 @@ def make_reader_blueprint(get_content_db: Callable[[], Any], cache_visibility: s
     @bp.route('/api/reader/books/<int:book_id>/recover', methods=['POST'])
     def recover_reader_marker(book_id):
         """Resolve a marker from an older content version without writing state."""
-        payload = request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({'success': False, 'error': 'A marker is required'}), 400
         marker = payload.get('marker')
         if not isinstance(marker, dict):
             return jsonify({'success': False, 'error': 'A marker is required'}), 400

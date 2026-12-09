@@ -2,6 +2,32 @@
 
 > Split out of `docs/ERD.md` on 2026-11-11. Plainly only. Platform features (reader, Kindle, sign-in, audio player) are in [`docs/shared/`](../shared/). Newest dated entries are at the top; the reference sections follow.
 
+## Reference design
+
+`plainly.app_base.create_app()` builds the Flask app around an injected content database and, with auth enabled, a user database. The development and production entry points instantiate separate apps and attach their own administrative routes. Blueprints resolve the content store through the active app. The development editor uses that same database, and the production editor endpoint returns 403.
+
+### Content entities
+
+| Entity | Identity and relationships |
+|---|---|
+| `books` | ID, unique source filename and public slug, title, author display name, optional author ID, cover and study metadata. The source is stored at chapter granularity. |
+| `authors` | ID and unique display name, slug, bios, country and bibliography. The `(slug, name)` index preserves established link spelling and resolves collisions in name order. Fresh books declare the author foreign key. Existing schemas already storing an author ID keep that column on upgrade. |
+| `chapters` | Stable ID and unique `(book_id, chapter_number)`, with optional section, original text, chapter summary, illustration and Plain English text. A summary upsert preserves any existing optional values omitted by the caller. |
+| `book_sections` | Stable ID and unique `(book_id, section_number)`. Updating a section preserves its existing chapter references. |
+| `summaries` | ID and unique `(book_id, summary_type)`. Stores whole-book summaries separately from chapter text. |
+| `categories`, `book_categories`, `category_redirects` | Categories and the book-to-category join underpin discovery. The join owns one row per pair. Old category IDs redirect to a replacement or the category index. |
+| `similar_books` | Optional ranked editorial links between books. Both foreign keys cascade on deletion. Each directed pair is unique and self-links are rejected. The public related list uses same-author and shared-category queries, with deduplication before the limit. |
+| `audio_files`, `chapter_audio` | Legacy file references and the shared mode-aware recording store. Legacy availability and playback use the same ordered filename rules, including recorded M4A. |
+| `blog_posts` | Editorial entries by slug, published behind the blog feature flag. |
+
+`Database` is the content-store facade used by routes, ingestion tools and shared adapters. It groups catalog, text, editorial and legacy recording operations behind one SQLite schema. Repository methods close their own connections and roll back on failure. Initialization creates and upgrades the schema in a single write transaction. It creates the ranked links table, backfills author slugs, and removes obsolete duplicated book text. Source ingestion retains the `full_text` argument to count words.
+
+The shared index derives `summary`, `original`, `plain` and `side_by_side` positions from chapters. Web/Kindle/EPUB access uses the platform adapters. The EPUB cache key includes reader text, book title and author, and referenced cover and illustration file stamps.
+
+The local editor binds to loopback by default. `PLAINLY_HOST` controls the development server bind address.
+
+The reference sections below retain historical implementation details.
+
 ## Table of Contents
 
 1. [Backend Module Map](#backend-module-map)
@@ -215,110 +241,23 @@ styles live with the header search block in `style.css`; `--radius-control` is t
 
 ### Entity Relationship Diagram
 
+```mermaid
+erDiagram
+    AUTHORS o|--o{ BOOKS : credited_on
+    BOOKS ||--o{ SUMMARIES : summarizes_as
+    BOOKS ||--o{ BOOK_SECTIONS : groups
+    BOOKS ||--o{ CHAPTERS : contains
+    BOOK_SECTIONS o|--o{ CHAPTERS : groups
+    BOOKS ||--o{ BOOK_CATEGORIES : tagged_as
+    CATEGORIES ||--o{ BOOK_CATEGORIES : includes
+    BOOKS ||--o{ SIMILAR_BOOKS : source
+    BOOKS ||--o{ SIMILAR_BOOKS : recommendation
+    SUMMARIES o|--o{ AUDIO_FILES : legacy_recording
+    CHAPTERS o|--o{ AUDIO_FILES : legacy_recording
+    CHAPTERS ||--o{ CHAPTER_AUDIO : recorded_in_mode
 ```
-                                    ┌─────────────────────────┐
-                                    │       authors           │
-                                    │  (added 2025-12-02)     │
-                                    ├─────────────────────────┤
-                                    │ id (PK)                 │
-                                    │ name (UNIQUE)           │
-                                    │ country                 │
-                                    │ bio                     │
-                                    │ other_books             │
-                                    │ created_at              │
-                                    └─────────────────────────┘
-                                              │
-                                              │ 1:N
-                                              ▼
-┌─────────────────────────┐         ┌─────────────────────────┐         ┌─────────────────────────┐
-│    categories           │         │       books             │         │   similar_books         │
-│                         │         │                         │         │  (added 2025-12-02)     │
-├─────────────────────────┤         ├─────────────────────────┤         ├─────────────────────────┤
-│ id (PK)                 │         │ id (PK)                 │         │ id (PK)                 │
-│ name (UNIQUE)           │         │ title                   │◄────────┤ book_id (FK)            │
-│ description             │         │ author                  │◄────────┤ similar_book_id (FK)    │
-│ created_at              │         │ author_id (FK)          │         │ rank (1-5)              │
-└─────────────────────────┘         │ filename (UNIQUE)       │         │ created_at              │
-         │                          │ full_text               │         └─────────────────────────┘
-         │                          │ word_count              │
-         │                          │ gutenberg_id            │         Many-to-many (self-ref)
-         │                          │ slug (UNIQUE)           │         Stores LLM-generated
-         │                          │ cover_image_url         │         book recommendations
-         │                          │ cover_source            │
-         │                          │ about_text              │
-         │                          │ relevance_now           │
-         │ N:N                      │ created_at              │
-         │                          │ updated_at              │
-         │                          └─────────────────────────┘
-         │                                    │
-         │                                    │ 1:N
-         │                                    │
-         │                                    ├──────────────────────────┬──────────────────────────┬──────────────────────────┐
-         │                                    │                          │                          │                          │
-         ▼                                    ▼                          ▼                          ▼                          ▼
-┌─────────────────────┐            ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
-│  book_categories    │            │    summaries        │    │   book_sections     │    │     chapters        │    │   audio_files       │
-├─────────────────────┤            ├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
-│ id (PK)             │            │ id (PK)             │    │ id (PK)             │    │ id (PK)             │    │ id (PK)             │
-│ book_id (FK)        │            │ book_id (FK)        │    │ book_id (FK)        │    │ book_id (FK)        │    │ summary_id (FK)     │
-│ category_id (FK)    │            │ summary_type        │    │ section_type        │    │ section_id (FK)     │◄───┼─┤ chapter_id (FK)     │
-│ created_at          │            │ content             │    │ section_number      │    │ chapter_number      │    │ file_path           │
-└─────────────────────┘            │ word_count          │    │ section_title       │    │ chapter_title       │    │ duration_seconds    │
-         ▲                         │ created_at          │    │ created_at          │    │ summary             │    │ created_at          │
-         │                         └─────────────────────┘    └─────────────────────┘    │ full_text           │    └─────────────────────┘
-         │                                  │                          │                 │ word_count          │
-         │                                  │                          │                 │ illustration_url    │
-         └──────────────────────────────────┴──────────────────────────┘                 │ created_at          │
-                                                                                         └─────────────────────┘
 
-┌─────────────────────────┐
-│     blog_posts          │
-│  (added 2025-12-12)     │
-├─────────────────────────┤
-│ id (PK)                 │
-│ slug (UNIQUE)           │
-│ title                   │
-│ content                 │
-│ excerpt                 │
-│ author                  │
-│ published_date          │
-│ updated_date            │
-│ header_image_url        │
-│ created_at              │
-└─────────────────────────┘
-
-Standalone table for blog content.
-No foreign key relationships.
-
-UNIQUE Constraints:
-- books: (filename), (slug)
-- authors: (name)
-- categories: (name)
-- summaries: (book_id, summary_type)
-- book_sections: (book_id, section_number)
-- chapters: (book_id, chapter_number)
-- book_categories: (book_id, category_id)
-- similar_books: (book_id, similar_book_id)
-- blog_posts: (slug)
-
-Foreign Keys:
-- books.author_id → authors.id
-- summaries.book_id → books.id
-- book_sections.book_id → books.id
-- chapters.book_id → books.id
-- chapters.section_id → book_sections.id
-- audio_files.summary_id → summaries.id
-- audio_files.chapter_id → chapters.id
-- book_categories.book_id → books.id
-- book_categories.category_id → categories.id
-- similar_books.book_id → books.id
-- similar_books.similar_book_id → books.id
-
-Notes:
-- section_id in chapters is nullable (NULL for single-level books)
-- similar_books is self-referential (book_id and similar_book_id both reference books table)
-- Enhanced metadata fields added 2025-12-02: about_text, relevance_now, author country, similar books
-```
+Blog posts are standalone. The shared reader index and account relations are in [the platform ERD](../shared/ERD.md#reference-design).
 
 ### Table Definitions
 
@@ -328,26 +267,29 @@ Notes:
 CREATE TABLE books (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
-    author TEXT,
-    author_id INTEGER,  -- FK to authors table (added 2025-12-02 for SEO)
+    author TEXT NOT NULL,
     filename TEXT UNIQUE NOT NULL,
-    full_text TEXT,
     word_count INTEGER,
-    gutenberg_id INTEGER,
-    slug TEXT UNIQUE,  -- SEO-friendly URL slug (added 2025-12-02)
-    cover_image_url TEXT,
-    cover_source TEXT DEFAULT 'unknown',  -- 'custom', 'gutenberg', or 'unknown'
-    -- SEO Content Fields (added 2025-12-02)
-    about_text TEXT,  -- Editorial "About the Book" section (150-200 words)
-    publication_year INTEGER,  -- Publication year for metadata
-    literary_period VARCHAR(100),  -- e.g., "Victorian", "Modernist", "Romantic"
-    notable_themes TEXT,  -- JSON array of key themes
-    historical_context TEXT,  -- Historical background (2-3 sentences)
-    why_important TEXT,  -- Literary significance (2-3 sentences)
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (author_id) REFERENCES authors(id)
-)
+    cover_image_url TEXT,
+    gutenberg_id INTEGER,
+    cover_source TEXT DEFAULT 'unknown',
+    slug TEXT,
+    author_id INTEGER REFERENCES authors(id),
+    about_text TEXT,
+    relevance_now TEXT,
+    is_poetry INTEGER DEFAULT 0,
+    character_guide_url TEXT,
+    timeline_url TEXT,
+    themes_url TEXT,
+    cefr_level TEXT,
+    audience TEXT,
+    atos_level REAL,
+    interest_level TEXT,
+    school_lists TEXT
+);
+CREATE UNIQUE INDEX idx_books_slug ON books(slug);
 ```
 
 **Cover Management:**
@@ -363,17 +305,8 @@ CREATE TABLE books (
 - Unique index on `slug` (added 2025-12-02 for SEO-friendly URLs)
 - Index on `author_id` (added 2025-12-02 for author page queries)
 
-**Purpose:** Stores complete book metadata, full text content, and SEO-optimized editorial content.
+**Purpose:** Stores metadata and editorial copy. Original and rewritten text live in chapters.
 
-**SEO Fields (added 2025-12-02):**
-- `slug`: URL-friendly identifier (e.g., "pride-and-prejudice")
-- `about_text`: Human-written editorial content for E-E-A-T signals
-- `publication_year`: Enables historical context filtering and display
-- `literary_period`: Supports period-based topic clusters
-- `notable_themes`: JSON array for theme-based discovery
-- `historical_context`: Adds depth beyond AI summaries
-- `why_important`: Demonstrates literary expertise
-- `author_id`: Links to authors table for author hub pages
 
 #### summaries Table
 
@@ -436,7 +369,8 @@ CREATE TABLE chapters (
     chapter_number INTEGER NOT NULL,   -- Sequential numbering (1, 2, 3...)
     chapter_title TEXT,
     summary TEXT NOT NULL,
-    full_text TEXT,
+    chapter_text TEXT,
+    modern_english_text TEXT,
     word_count INTEGER,
     illustration_url TEXT,             -- Path to chapter illustration image (added 2025-12-01)
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -458,7 +392,7 @@ CREATE TABLE chapters (
   - Example: Part 1, Chapter 1 = 1, Part 1, Chapter 2 = 2, Part 2, Chapter 1 = 3
   - Section structure preserved through `section_id` relationship, not encoded in chapter number
 
-**Special Note:** The UNIQUE constraint on `(book_id, chapter_number)` enables `INSERT OR REPLACE` semantics for chapter regeneration mode.
+Chapter regeneration upserts on the unique book and chapter number, keeping the chapter ID and omitted optional text or media fields.
 
 #### audio_files Table
 
@@ -467,23 +401,15 @@ CREATE TABLE audio_files (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     summary_id INTEGER,
     chapter_id INTEGER,
-    file_path TEXT NOT NULL,
-    duration_seconds REAL,
+    audio_path TEXT NOT NULL,
+    duration REAL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (summary_id) REFERENCES summaries(id) ON DELETE CASCADE,
-    FOREIGN KEY (chapter_id) REFERENCES chapters(id) ON DELETE CASCADE,
-    CHECK((summary_id IS NOT NULL AND chapter_id IS NULL) OR
-          (summary_id IS NULL AND chapter_id IS NOT NULL))
+    FOREIGN KEY (chapter_id) REFERENCES chapters(id) ON DELETE CASCADE
 )
 ```
 
-**Indexes:**
-- Primary key on `id`
-- Foreign key indexes on `summary_id` and `chapter_id`
-
-**Purpose:** Stores TTS-generated audio files linked to either a summary or a chapter.
-
-**Constraint:** Audio file must be linked to EITHER a summary OR a chapter, not both or neither.
+Legacy recording references point at summary or chapter files. New reader recordings use the shared chapter audio store.
 
 #### authors Table
 
@@ -491,8 +417,11 @@ CREATE TABLE audio_files (
 CREATE TABLE authors (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
+    slug TEXT,
     country TEXT,
     bio TEXT,
+    short_bio TEXT,
+    long_bio TEXT,
     other_books TEXT,  -- JSON array of other notable works (max 10, format changed from comma-separated to JSON 2025-12-04)
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )
@@ -916,71 +845,7 @@ CREATE TABLE authors (
 
 ### Related Books API
 
-**Endpoint:** `GET /api/books/<book_id>/related`
-
-**Location:** `plainly/app_base.py:912-935`
-
-**Response Format:**
-```json
-{
-  "success": true,
-  "book_id": 1,
-  "related": {
-    "by_author": [
-      {"id": 5, "title": "Sense and Sensibility", "author": "Jane Austen", "cover_image_url": "..."}
-    ],
-    "by_category": [
-      {"id": 12, "title": "Emma", "author": "Jane Austen", "cover_image_url": "..."}
-    ],
-    "by_country": [
-      {"id": 23, "title": "Wuthering Heights", "author": "Emily Brontë", "cover_image_url": "..."}
-    ]
-  }
-}
-```
-
-**Algorithm:**
-
-**Location:** `plainly/models.py:933-1019` (`get_related_books()` method)
-
-```python
-def get_related_books(self, book_id: int, limit: int = 10) -> Dict:
-    """
-    Get related books for a specific book
-
-    Returns dictionary with three lists:
-    - by_author: Books by same author
-    - by_category: Books in same categories (excluding same author)
-    - by_country: Books by authors from same country (excluding above)
-    """
-```
-
-**Selection Strategy:**
-
-1. **By Author** (priority 1):
-   - Find all books by the same author
-   - Exclude the current book
-   - Order: Random (for variety)
-   - Limit: No limit (all books by author)
-
-2. **By Category** (priority 2):
-   - Find books in same categories as current book
-   - Exclude books by same author (already in list)
-   - Exclude current book
-   - Order: Random
-   - Limit: No limit
-
-3. **By Country** (priority 3):
-   - Find books by authors from same country
-   - Exclude books already in by_author or by_category
-   - Exclude current book
-   - Order: Random
-   - Limit: No limit
-
-**Frontend Deduplication:**
-- Frontend merges all three lists
-- Removes duplicates (books may appear in multiple categories)
-- Limits to 10 total books
+`GET /api/books/<book_id>/related` in `plainly/routes/taxonomy.py` returns up to ten books. The repository first selects other books by the same author, then fills the remaining slots from shared categories, smallest category first. It excludes the current book and already-selected recommendations before filling the limit. The wire response includes `by_author`, `by_category` and the compatibility field `by_country`, which is empty.
 
 ### Frontend Related Books Carousel
 

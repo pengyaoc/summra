@@ -19,11 +19,9 @@ def db(test_db_path, tmp_path):
 @pytest.fixture
 def client(db, monkeypatch):
     from plainly import app_base
-    from plainly.routes import common
-    monkeypatch.setattr(app_base, 'db', db)
-    monkeypatch.setattr(common, 'db', db)
-    app_base.app.testing = True
-    return app_base.app.test_client()
+    app = app_base.create_app(db)
+    app.testing = True
+    return app.test_client()
 
 
 def record(db, mode='original'):
@@ -56,6 +54,21 @@ def test_a_mode_with_no_recording_is_empty(db, client):
     record(db)
     assert client.get('/api/books/the-test-novel/audio?mode=plain').get_json()['chapters'] == []
     assert client.get('/api/books/the-test-novel/audio').get_json()['chapters'] == []
+
+
+def test_recorded_summary_m4a_is_available_for_playback(db, client, tmp_path, monkeypatch):
+    from plainly import config
+
+    audio_dir = tmp_path / 'audio'
+    audio_dir.mkdir()
+    monkeypatch.setattr(config, 'TTS_OUTPUT_DIR', audio_dir)
+    monkeypatch.setattr(config, 'STATIC_DIR', tmp_path)
+    db.add_summary(db.book_id, 'concise', 'Short summary.')
+    audio_id = f'book_{db.book_id}_concise'
+    (audio_dir / f'{audio_id}.m4a').write_bytes(b'audio')
+    assert client.get(f'/api/books/{db.book_id}/summary/concise').json['has_audio']
+    playback = client.post('/api/tts/generate', json={'id': audio_id})
+    assert playback.json['audio_url'] == f'/static/audio/{audio_id}.m4a'
 
 
 def test_an_edited_chapter_hides_its_audio(db, client):

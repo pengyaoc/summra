@@ -1,9 +1,6 @@
 """One-time UI hints (e.g. the reader's swipe hint) are remembered per
 account, so a signed-in reader sees each hint once across all devices."""
-import importlib
-import sys
 
-from _reload import purge_app_modules
 from shared.auth.user_models import UserDatabase
 
 
@@ -30,14 +27,12 @@ def test_hints_are_per_user(test_db_path):
 
 
 def _client(monkeypatch, tmp_path):
-    purge_app_modules()
-    from plainly import config as _config
-    monkeypatch.setattr(_config, 'FEATURE_AUTH', True, raising=False)
-    monkeypatch.setattr(_config, 'USER_DATABASE_PATH', tmp_path / 'users.db', raising=False)
+    from plainly import app_base, config
+    monkeypatch.setattr(config, 'FEATURE_AUTH', True, raising=False)
+    monkeypatch.setattr(config, 'USER_DATABASE_PATH', tmp_path / 'users.db', raising=False)
     monkeypatch.setenv('SUMMRA_AUTH_MODE', 'optional')
     monkeypatch.setenv('SUMMRA_ALLOWED_EMAILS', 'me@example.com')
-    sys.modules['plainly.config'] = _config
-    return importlib.import_module('plainly.app_base').app.test_client()
+    return app_base.create_app().test_client()
 
 
 ME = {'X-Remote-Email': 'me@example.com'}

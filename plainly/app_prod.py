@@ -1,6 +1,6 @@
 """
 Production Flask application with pre-generated TTS only.
-Imports common routes from app_base and adds production-specific features.
+Adds production monitoring to its own Plainly app instance.
 """
 from flask import jsonify
 import os
@@ -8,11 +8,9 @@ import os
 # Absolute imports work for both `python plainly/app.py` (dev) and gunicorn's
 # `plainly.app_prod:app` (prod): `plainly` is installed as an editable
 # package (see pyproject.toml), so it resolves from anywhere.
-from plainly import config
-from plainly.app_base import app, logger, ensure_directories
+from plainly.app_base import create_app, ensure_directories
 
-# Ensure production mode (IS_DEVELOPMENT = False is already set in app_base)
-app.config['IS_DEVELOPMENT'] = False
+app = create_app()
 
 
 @app.route('/health')

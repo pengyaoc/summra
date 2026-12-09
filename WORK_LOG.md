@@ -2,6 +2,15 @@
 
 > Entries dated before 2026-10-01 moved to [`docs/archive/WORK_LOG-2025-2026.md`](docs/archive/WORK_LOG-2025-2026.md) on 2026-11-11.
 
+## 2026-12-08 — Architecture review and design alignment
+
+- **Account isolation.** The last app instantiated could replace the progress and sign-in stores used by earlier instances. The Flask instance now owns those dependencies, including those used by Kindle and Library. Plainly's development and production entry points construct separate apps. The editor uses its configured database and binds to loopback by default.
+- **Plainly catalog integrity.** Fixed connection cleanup, made schema upgrades transactional, and added the missing ranked-links table to startup. Section and chapter upserts preserve IDs and links. Author URLs use an indexed slug lookup. Cover paths and legacy playback use shared resolution rules. Related recommendations deduplicate before applying the limit. The old empty country field remains on the API for compatibility.
+- **Reader and export freshness.** Reader coordinates and chapter text share a SQLite read snapshot. The API rejects stale versioned segment requests and the browser offers to reload. The EPUB fingerprints cover metadata and current content. Recently served EPUBs remain available during rebuilds, and the shared audio migration participates in the caller's transaction.
+- **Distill publishing.** Invalid format and field types now return validation errors before import. The reported missing-book image crash was already guarded in the current source. The HTML converter remains a tested operator workflow, and the two EPUB adapters retain their app-specific content mapping.
+- **Validation.** The default Python suite passed with 1,627 tests, one skipped and two deselected. All 65 JavaScript tests and the bundle freshness check passed. Playwright covered the NVIDIA report's tall and wide tables at 375×667 and verified recovery from a segment version conflict. A disposable copy of the 90-book Plainly database passed an upgrade, a repeat initialization, SQLite `quick_check` and the home and author routes.
+- **Status.** The [engineering references](docs/ERD.md) and [product requirements](docs/PRD.md) now open with the design for each component. Changes are local to the review branch. The first baseline picked up the main checkout's editable install and opened its local user database. The reported validation pinned imports to this worktree.
+
 ## 2026-12-07: Chinese audio through a local Qwen narrator (tts-gateway)
 
 - Status: live (2026-12-07). `b4f874f` on `main`, `deploy_code` moved the VM to it. `yuanquan-zhengyi` (圆圈正义) recorded with warm-a: all 52 chapters installed (`make_audio --deploy`, `--jobs 1`; RTF ~0.6 on content chapters, 1.15 on the Source chapter), and a dry run says nothing is left to record.
